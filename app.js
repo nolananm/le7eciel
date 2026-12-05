@@ -16,11 +16,25 @@ let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
 
+// État du calendrier interactif
+let currentCalYear = new Date().getFullYear();
+let currentCalMonth = new Date().getMonth();
+let selectedDateKey = null; // Format 'YYYY-MM-DD'
+let displayLayout = 'calendar'; // 'calendar' ou 'agenda'
+
 // État du placement, promo & billet courant pour PDF
 let seatSelectionMode = 'auto';
 let selectedSeats = [];
 let activePromo = null;
 let currentTicketData = null;
+
+// Helper date locale YYYY-MM-DD (sans décalage fuseau horaire)
+function toLocalDateKey(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
 
 // =========================================================
 // INITIALISATION & ÉCOUTE DE LA FENÊTRE PLAN DE SALLE
@@ -28,7 +42,7 @@ let currentTicketData = null;
 document.addEventListener('DOMContentLoaded', async () => {
     lucide.createIcons();
     initDefaultCategoryRows();
-    await loadAllData();
+    await loadAllData(true);
 });
 
 window.addEventListener('message', (event) => {
@@ -56,7 +70,7 @@ function applySelectedSeatsFromMap(seanceId, seats) {
     updateBookingTotal();
 }
 
-async function loadAllData() {
+async function loadAllData(autoJumpToFirstSession = false) {
     try {
         const { data: seances, error: errS } = await sb
             .from('seances')
@@ -80,8 +94,17 @@ async function loadAllData() {
 
         if (!errP) allPromos = promos || [];
 
-        populateMonthFilter();
-        renderPublicSeances();
+        // Au premier chargement, positionner le calendrier sur la prochaine séance à venir
+        if (autoJumpToFirstSession && allSeances.length > 0) {
+            const now = new Date();
+            const upcoming = allSeances.find(s => new Date(s.date_heure) >= now) || allSeances[0];
+            const d = new Date(upcoming.date_heure);
+            currentCalYear = d.getFullYear();
+            currentCalMonth = d.getMonth();
+            selectedDateKey = toLocalDateKey(d);
+        }
+
+        renderCalendarAndSessions();
         renderAdminDashboard();
     } catch (e) {
         console.error('Erreur Supabase:', e);
@@ -132,106 +155,273 @@ function closeModal(id) {
 }
 
 // =========================================================
-// AFFICHAGE PUBLIC
+// CALENDRIER INTERACTIF & AGENDA DU MOIS
 // =========================================================
-function populateMonthFilter() {
-    const select = document.getElementById('filter-month');
-    const currentVal = select.value;
-    const months = new Map();
+function setDisplayLayout(layout) {
+    displayLayout = layout;
+    document.getElementById('layout-calendar-view').classList.toggle('hidden', layout !== 'calendar');
+    document.getElementById('layout-agenda-view').classList.toggle('hidden', layout !== 'agenda');
 
-    allSeances.forEach(s => {
-        const d = new Date(s.date_heure);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const label = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-        months.set(key, label.charAt(0).toUpperCase() + label.slice(1));
-    });
+    document.getElementById('btn-layout-calendar').className = layout === 'calendar'
+        ? 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-or text-velours flex items-center gap-1.5 transition'
+        : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-ivoire/75 hover:text-ivoire flex items-center gap-1.5 transition';
 
-    select.innerHTML = '<option value="all">Toutes les dates</option>';
-    months.forEach((label, key) => {
-        select.innerHTML += `<option value="${key}">${label}</option>`;
-    });
-    if ([...months.keys()].includes(currentVal)) select.value = currentVal;
+    document.getElementById('btn-layout-agenda').className = layout === 'agenda'
+        ? 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-or text-velours flex items-center gap-1.5 transition'
+        : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-ivoire/75 hover:text-ivoire flex items-center gap-1.5 transition';
+
+    renderCalendarAndSessions();
 }
 
-function renderPublicSeances() {
-    const grid = document.getElementById('public-seances-grid');
-    const filter = document.getElementById('filter-month').value;
+function changeCalendarMonth(delta) {
+    currentCalMonth += delta;
+    if (currentCalMonth > 11) {
+        currentCalMonth = 0;
+        currentCalYear++;
+    } else if (currentCalMonth < 0) {
+        currentCalMonth = 11;
+        currentCalYear--;
+    }
 
-    const filtered = allSeances.filter(s => {
-        if (filter === 'all') return true;
-        const d = new Date(s.date_heure);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        return key === filter;
+    // Sélectionner automatiquement le premier jour avec séance de ce nouveau mois
+    const monthPrefix = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}`;
+    const firstInMonth = allSeances.find(s => toLocalDateKey(new Date(s.date_heure)).startsWith(monthPrefix));
+    selectedDateKey = firstInMonth ? toLocalDateKey(new Date(firstInMonth.date_heure)) : `${monthPrefix}-01`;
+
+    renderCalendarAndSessions();
+}
+
+function selectCalendarDay(dateKey) {
+    selectedDateKey = dateKey;
+    renderCalendarAndSessions();
+}
+
+function renderCalendarAndSessions() {
+    // Regrouper toutes les séances par date 'YYYY-MM-DD'
+    const sessionsByDate = new Map();
+    allSeances.forEach(s => {
+        const key = toLocalDateKey(new Date(s.date_heure));
+        if (!sessionsByDate.has(key)) sessionsByDate.set(key, []);
+        sessionsByDate.get(key).push(s);
     });
 
-    if (filtered.length === 0) {
-        grid.innerHTML = `
-            <div class="col-span-full text-center py-16 bg-veloursClair/40 art-nouveau-border rounded-3xl px-4">
-                <i data-lucide="calendar-x" class="w-10 h-10 text-or/60 mx-auto mb-3"></i>
-                <p class="font-theatre text-2xl text-orClair">Aucune représentation programmée sur cette période</p>
-                <p class="text-xs text-ivoire/60 mt-1">Rendez-vous dans l'Espace Gestion pour ouvrir de nouvelles dates.</p>
-            </div>
+    const monthDate = new Date(currentCalYear, currentCalMonth, 1);
+    const monthLabel = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    document.getElementById('calendar-month-title').textContent = monthLabel;
+    document.getElementById('agenda-month-title').textContent = monthLabel;
+
+    // Compter les séances du mois affiché
+    const monthPrefix = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}`;
+    const monthSeances = allSeances.filter(s => toLocalDateKey(new Date(s.date_heure)).startsWith(monthPrefix));
+    document.getElementById('calendar-month-count').textContent =
+        monthSeances.length > 0
+            ? `${monthSeances.length} représentation${monthSeances.length > 1 ? 's' : ''} ce mois-ci`
+            : 'Aucune représentation programmée ce mois-ci';
+
+    // Calculer les cases du calendrier (Lundi = 0 ... Dimanche = 6)
+    const firstDayWeekday = (monthDate.getDay() + 6) % 7;
+    const daysInMonth = new Date(currentCalYear, currentCalMonth + 1, 0).getDate();
+
+    const grid = document.getElementById('calendar-days-grid');
+    let cellsHtml = '';
+
+    // Cases vides avant le 1er du mois
+    for (let i = 0; i < firstDayWeekday; i++) {
+        cellsHtml += `<div class="h-14 sm:h-16 rounded-xl bg-white/[0.02]"></div>`;
+    }
+
+    // Jours du mois
+    for (let day = 1; day <= daysInMonth; day++) {
+        const key = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const daySeances = sessionsByDate.get(key) || [];
+        const hasSessions = daySeances.length > 0;
+        const isSelected = selectedDateKey === key;
+
+        // Vérifier si toutes les séances du jour sont complètes
+        const allSoldOut = hasSessions && daySeances.every(s => {
+            const rem = (s.seance_categories || []).reduce((acc, c) => acc + c.places_restantes, 0);
+            return s.statut === 'complet' || rem === 0;
+        });
+
+        let baseClasses = 'h-14 sm:h-16 rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition relative text-left ';
+        if (isSelected) {
+            baseClasses += 'bg-gradient-to-br from-[#D4AF37] to-[#B58E22] text-velours font-bold ring-2 ring-orClair shadow-lg cursor-pointer';
+        } else if (hasSessions) {
+            baseClasses += 'bg-veloursClair border border-or/45 hover:border-or text-ivoire cursor-pointer';
+        } else {
+            baseClasses += 'bg-white/[0.03] border border-transparent text-ivoire/30 cursor-default';
+        }
+
+        const badgeHtml = hasSessions
+            ? (allSoldOut
+                ? `<span class="text-[9px] uppercase font-bold ${isSelected ? 'text-velours' : 'text-red-400'}">Complet</span>`
+                : `<div class="flex items-center gap-1">
+                    <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-velours' : 'bg-or'}"></span>
+                    <span class="text-[10px] font-semibold ${isSelected ? 'text-velours' : 'text-orClair'}">${daySeances.length} séance${daySeances.length > 1 ? 's' : ''}</span>
+                   </div>`)
+            : `<span class="text-[9px] opacity-40 hidden sm:inline">Relâche</span>`;
+
+        cellsHtml += `
+            <button type="button" onclick="selectCalendarDay('${key}')" class="${baseClasses}">
+                <span class="text-xs sm:text-sm leading-none">${day}</span>
+                <div>${badgeHtml}</div>
+            </button>
         `;
-        lucide.createIcons();
+    }
+
+    grid.innerHTML = cellsHtml;
+
+    // Mettre à jour le panneau de droite (Séances du jour sélectionné)
+    renderSelectedDayPanel(sessionsByDate);
+
+    // Mettre à jour aussi la vue Agenda compacte du mois
+    renderMonthAgendaView(monthSeances);
+
+    lucide.createIcons();
+}
+
+function renderSelectedDayPanel(sessionsByDate) {
+    const panel = document.getElementById('day-sessions-panel');
+    if (!selectedDateKey) {
+        panel.innerHTML = `<p class="text-sm text-ivoire/60">Sélectionnez une date dans le calendrier.</p>`;
         return;
     }
 
-    grid.innerHTML = filtered.map(s => {
-        const d = new Date(s.date_heure);
-        const dateStr = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-        const timeStr = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const [y, m, d] = selectedDateKey.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    const formattedDay = dateObj.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const daySeances = sessionsByDate.get(selectedDateKey) || [];
 
+    if (daySeances.length === 0) {
+        panel.innerHTML = `
+            <div class="border-b border-or/20 pb-4 mb-5">
+                <span class="text-[11px] uppercase tracking-widest text-or">Date sélectionnée</span>
+                <h3 class="font-theatre text-2xl font-bold text-ivoire capitalize mt-0.5">${formattedDay}</h3>
+            </div>
+            <div class="text-center py-10 px-4 bg-velours/60 rounded-2xl border border-or/15">
+                <i data-lucide="moon" class="w-8 h-8 text-or/50 mx-auto mb-2.5"></i>
+                <p class="font-theatre text-xl text-orClair">Relâche à l'Opéra de Vichy</p>
+                <p class="text-xs text-ivoire/60 mt-1">Aucune représentation n'est programmée ce jour-là. Cliquez sur une date avec une pastille dorée dans le calendrier.</p>
+            </div>
+        `;
+        return;
+    }
+
+    panel.innerHTML = `
+        <div class="border-b border-or/20 pb-4 mb-5">
+            <span class="text-[11px] uppercase tracking-widest text-or font-semibold">Étape 2 • Choisissez votre horaire</span>
+            <h3 class="font-theatre text-2xl sm:text-3xl font-bold text-ivoire capitalize mt-0.5">${formattedDay}</h3>
+        </div>
+
+        <div class="space-y-4">
+            ${daySeances.map(s => {
+                const dt = new Date(s.date_heure);
+                const timeStr = dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                const hourNum = dt.getHours();
+                const momentLabel = hourNum < 18 ? 'Matinée' : 'Soirée';
+
+                const cats = (s.seance_categories || []).sort((a, b) => b.prix - a.prix);
+                const totalRestantes = cats.reduce((acc, c) => acc + c.places_restantes, 0);
+                const minPrix = cats.length ? Math.min(...cats.map(c => Number(c.prix))) : 0;
+                const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
+
+                return `
+                    <div class="bg-velours border border-or/35 rounded-2xl p-5 hover:border-or transition">
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <div class="flex items-center gap-2.5">
+                                <span class="px-3 py-1 rounded-lg bg-or/20 border border-or/40 text-orClair font-bold text-base flex items-center gap-1.5">
+                                    <i data-lucide="clock" class="w-4 h-4 text-or"></i>
+                                    ${timeStr}
+                                </span>
+                                <div>
+                                    <span class="text-xs font-bold text-ivoire block">${momentLabel}</span>
+                                    <span class="text-[11px] text-or">${s.titre_special}</span>
+                                </div>
+                            </div>
+                            ${isSoldOut
+                                ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`
+                                : `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Disponible</span>`
+                            }
+                        </div>
+
+                        <!-- Grille des tarifs de cette séance -->
+                        <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-or/15 pt-3 mb-4 text-xs">
+                            ${cats.map(c => `
+                                <div class="flex items-center justify-between">
+                                    <span class="flex items-center gap-1.5 text-ivoire/80 truncate">
+                                        <span class="w-2 h-2 rounded-full shrink-0" style="background:${c.couleur}"></span>
+                                        <span class="truncate">${c.nom}</span>
+                                    </span>
+                                    <span class="font-semibold text-orClair ml-1">${Number(c.prix).toFixed(0)} €</span>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <div class="flex items-center justify-between pt-3 border-t border-or/15">
+                            <div>
+                                <span class="text-[10px] uppercase tracking-wider text-ivoire/50 block">À partir de</span>
+                                <span class="text-lg font-bold text-or">${minPrix} €</span>
+                            </div>
+                            <button 
+                                onclick="openBookingModal('${s.id}')" 
+                                ${isSoldOut ? 'disabled' : ''}
+                                class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
+                                <i data-lucide="ticket" class="w-4 h-4"></i>
+                                ${isSoldOut ? 'Complet' : 'Réserver cette séance'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+function renderMonthAgendaView(monthSeances) {
+    const container = document.getElementById('agenda-list-container');
+    if (monthSeances.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-12 bg-veloursClair/40 art-nouveau-border rounded-2xl">
+                <p class="font-theatre text-xl text-orClair">Aucune représentation sur ce mois.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = monthSeances.map(s => {
+        const d = new Date(s.date_heure);
+        const dateStr = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+        const timeStr = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
         const cats = (s.seance_categories || []).sort((a, b) => b.prix - a.prix);
         const totalRestantes = cats.reduce((acc, c) => acc + c.places_restantes, 0);
         const minPrix = cats.length ? Math.min(...cats.map(c => Number(c.prix))) : 0;
         const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
 
         return `
-            <article class="bg-veloursCard/90 art-nouveau-border rounded-3xl p-6 flex flex-col justify-between h-full hover:border-or/70 transition">
-                <div>
-                    <div class="flex items-center justify-between gap-2 mb-3">
-                        <span class="text-[11px] uppercase tracking-widest text-or font-semibold truncate">${s.titre_special}</span>
-                        ${isSoldOut
-                            ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40 shrink-0">COMPLET</span>`
-                            : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-or/15 text-orClair border border-or/30 shrink-0">Ouvert</span>`
-                        }
+            <div class="bg-veloursCard/90 art-nouveau-border rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-or/60 transition">
+                <div class="flex items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-velours border border-or/40 flex flex-col items-center justify-center shrink-0">
+                        <span class="text-lg font-bold text-or leading-none">${d.getDate()}</span>
+                        <span class="text-[10px] uppercase text-orClair mt-1">${d.toLocaleDateString('fr-FR', { month: 'short' })}</span>
                     </div>
-
-                    <h3 class="font-theatre text-2xl font-bold text-ivoire capitalize leading-snug">${dateStr}</h3>
-                    <div class="flex items-center gap-2 text-orClair text-sm mt-1.5 mb-5">
-                        <i data-lucide="clock" class="w-4 h-4 text-or shrink-0"></i>
-                        <span>Lever de rideau à <strong>${timeStr}</strong></span>
-                    </div>
-
-                    <div class="space-y-2 border-t border-or/15 pt-4 mb-6">
-                        ${cats.map(c => `
-                            <div class="flex items-center justify-between gap-2 text-xs">
-                                <span class="flex items-center gap-2 text-ivoire/85 truncate">
-                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.couleur}"></span>
-                                    <span class="truncate">${c.nom}</span>
-                                </span>
-                                <span class="font-semibold text-orClair shrink-0">${Number(c.prix).toFixed(0)} €</span>
-                            </div>
-                        `).join('')}
-                    </div>
-                </div>
-
-                <div class="pt-4 border-t border-or/15 flex items-center justify-between gap-3 mt-auto">
                     <div>
-                        <span class="text-[11px] text-ivoire/55 block">À partir de</span>
-                        <span class="text-xl font-bold text-or">${minPrix} €</span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h4 class="font-theatre text-xl font-bold text-ivoire capitalize">${dateStr}</h4>
+                            <span class="px-2.5 py-0.5 rounded-md bg-or/20 text-orClair font-bold text-xs">${timeStr}</span>
+                        </div>
+                        <p class="text-xs text-ivoire/60 mt-0.5">${s.titre_special} • Dès <strong class="text-or">${minPrix} €</strong></p>
                     </div>
-                    <button 
-                        onclick="openBookingModal('${s.id}')" 
-                        ${isSoldOut ? 'disabled' : ''}
-                        class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shrink-0">
-                        ${isSoldOut ? 'Complet' : 'Réserver'}
-                    </button>
                 </div>
-            </article>
+
+                <button 
+                    onclick="openBookingModal('${s.id}')" 
+                    ${isSoldOut ? 'disabled' : ''}
+                    class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shrink-0 self-end sm:self-center">
+                    ${isSoldOut ? 'Complet' : 'Réserver'}
+                </button>
+            </div>
         `;
     }).join('');
-    lucide.createIcons();
 }
 
 // =========================================================
@@ -460,7 +650,7 @@ async function submitBooking(e) {
                 qty,
                 total: data.montant_total
             });
-            await loadAllData();
+            await loadAllData(false);
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation.');
         } finally {
@@ -516,7 +706,7 @@ async function submitBooking(e) {
                 qty: selectedSeats.length,
                 total: grandTotal
             });
-            await loadAllData();
+            await loadAllData(false);
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation des fauteuils.');
         } finally {
@@ -537,7 +727,6 @@ function showBookingConfirmation(ticketObj) {
         <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Validité</span><strong class="text-ivoire">${ticketObj.qty} entrée(s)</strong> — <span class="text-or font-bold">${Number(ticketObj.total).toFixed(2)} € TTC</span></div>
     `;
 
-    // Génération immédiate du QR Code sur le Canvas (fiable à 100%)
     const canvas = document.getElementById('ticket-qr-canvas');
     new QRious({
         element: canvas,
@@ -559,13 +748,7 @@ function showBookingConfirmation(ticketObj) {
 function downloadTicketPDF() {
     if (!currentTicketData) return;
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-    });
-
-    // Helper pour éviter les caractères spéciaux non supportés par la police standard PDF
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const cleanText = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
     const t = currentTicketData;
@@ -573,22 +756,18 @@ function downloadTicketPDF() {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
     });
 
-    // 1. Fond léger crème ivoire sur la page A4
     doc.setFillColor(250, 246, 238);
     doc.rect(0, 0, 210, 297, 'F');
 
-    // 2. Carte Billet principale en haut (x=15, y=18, w=180, h=118)
-    doc.setFillColor(24, 5, 10); // Velours bordeaux profond
+    doc.setFillColor(24, 5, 10);
     doc.roundedRect(15, 18, 180, 118, 5, 5, 'F');
 
-    // Double bordure dorée Art Nouveau
     doc.setDrawColor(212, 175, 55);
     doc.setLineWidth(1.2);
     doc.roundedRect(15, 18, 180, 118, 5, 5, 'S');
     doc.setLineWidth(0.3);
     doc.roundedRect(18, 21, 174, 112, 3, 3, 'S');
 
-    // 3. Bandeau supérieur Doré
     doc.setFillColor(212, 175, 55);
     doc.rect(18, 21, 174, 22, 'F');
 
@@ -601,7 +780,6 @@ function downloadTicketPDF() {
     doc.setFont('helvetica', 'normal');
     doc.text('LA GRANDE COMEDIE MUSICALE  |  OPERA DE VICHY', 24, 38.5);
 
-    // Badge Référence en haut à droite
     doc.setFillColor(24, 5, 10);
     doc.roundedRect(138, 25, 48, 13, 3, 3, 'F');
     doc.setTextColor(243, 229, 171);
@@ -609,12 +787,9 @@ function downloadTicketPDF() {
     doc.setFontSize(10);
     doc.text(cleanText(t.reference), 162, 33.2, { align: 'center' });
 
-    // 4. Informations du spectacle & spectateur (Colonne gauche)
     doc.setTextColor(212, 175, 55);
     doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
     doc.text('SPECTATEUR', 24, 54);
-
     doc.setTextColor(250, 246, 238);
     doc.setFontSize(13);
     doc.text(cleanText(t.nom).toUpperCase(), 24, 60.5);
@@ -622,7 +797,6 @@ function downloadTicketPDF() {
     doc.setTextColor(212, 175, 55);
     doc.setFontSize(8);
     doc.text('DATE & HEURE DE REPRESENTATION', 24, 71);
-
     doc.setTextColor(250, 246, 238);
     doc.setFontSize(11);
     doc.text(cleanText(dateFormatted).toUpperCase(), 24, 77);
@@ -630,7 +804,6 @@ function downloadTicketPDF() {
     doc.setTextColor(212, 175, 55);
     doc.setFontSize(8);
     doc.text('CATEGORIE & PLACEMENT', 24, 88);
-
     doc.setTextColor(243, 229, 171);
     doc.setFontSize(11);
     doc.text(cleanText(t.categorieLabel), 24, 94);
@@ -641,14 +814,12 @@ function downloadTicketPDF() {
     const placementLines = doc.splitTextToSize(cleanText(t.placementTexte), 110);
     doc.text(placementLines, 24, 100);
 
-    // 5. Encadré blanc + QR Code haute définition (Colonne droite)
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(142, 48, 42, 42, 3, 3, 'F');
 
     const qrCanvas = document.getElementById('ticket-qr-canvas');
     if (qrCanvas) {
-        const qrDataUrl = qrCanvas.toDataURL('image/png');
-        doc.addImage(qrDataUrl, 'PNG', 145, 51, 36, 36);
+        doc.addImage(qrCanvas.toDataURL('image/png'), 'PNG', 145, 51, 36, 36);
     }
 
     doc.setTextColor(243, 229, 171);
@@ -660,7 +831,6 @@ function downloadTicketPDF() {
     doc.setFontSize(10);
     doc.text(`${t.qty} BILLET(S) - ${Number(t.total).toFixed(2)} EUR`, 163, 104, { align: 'center' });
 
-    // 6. Ligne pointillée de souche & infos pratiques
     doc.setDrawColor(212, 175, 55);
     doc.setLineDashPattern([2, 2], 0);
     doc.line(18, 116, 192, 116);
@@ -672,7 +842,6 @@ function downloadTicketPDF() {
     doc.text('OPERA DE VICHY - 1 Rue du Casino, 03200 Vichy', 24, 124.5);
     doc.text('Ouverture des portes 45 min avant le spectacle', 186, 124.5, { align: 'right' });
 
-    // 7. Encadré consignes en bas de page (pour garder une unique page A4 équilibrée)
     doc.setDrawColor(180, 150, 90);
     doc.setLineWidth(0.4);
     doc.roundedRect(15, 146, 180, 42, 3, 3, 'S');
@@ -690,7 +859,6 @@ function downloadTicketPDF() {
     doc.text('- Tout retardataire ne pourra acceder a la salle qu a l entracte ou selon les consignes du personnel.', 22, 176);
     doc.text('- Spectacle : ' + cleanText(t.titreSeance), 22, 182.5);
 
-    // Téléchargement direct du PDF
     const safeRef = cleanText(t.reference).replace(/[^a-zA-Z0-9-]/g, '_');
     doc.save(`E-Billet-Le7emeCiel-${safeRef}.pdf`);
 }
@@ -763,7 +931,7 @@ function reopenTicketPdf(resId) {
 }
 
 // =========================================================
-// ESPACE GESTION (ADMIN) : SÉANCES & CODES PROMO
+// ESPACE GESTION (ADMIN)
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
@@ -912,7 +1080,7 @@ async function submitBulkSeances(e) {
         if (errCats) throw errCats;
 
         closeModal('modal-bulk');
-        await loadAllData();
+        await loadAllData(true);
         alert(`${insertedSeances.length} séance(s) créée(s) avec succès !`);
     } catch (err) {
         alert('Erreur création : ' + err.message);
@@ -935,12 +1103,12 @@ async function createPromoCode(e) {
 
     if (error) return alert('Erreur : ' + error.message);
     e.target.reset();
-    await loadAllData();
+    await loadAllData(false);
 }
 
 async function deletePromoCode(id) {
     await sb.from('promo_codes').delete().eq('id', id);
-    await loadAllData();
+    await loadAllData(false);
 }
 
 function switchAdminTab(tab) {
@@ -1053,5 +1221,5 @@ function renderAdminDashboard() {
 async function deleteSeance(id) {
     if (!confirm('Supprimer définitivement cette séance et ses réservations associées ?')) return;
     await sb.from('seances').delete().eq('id', id);
-    await loadAllData();
+    await loadAllData(false);
 }
