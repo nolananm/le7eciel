@@ -19,16 +19,15 @@ let isAdminUnlocked = false;
 // État du calendrier interactif
 let currentCalYear = new Date().getFullYear();
 let currentCalMonth = new Date().getMonth();
-let selectedDateKey = null; // Format 'YYYY-MM-DD'
-let displayLayout = 'calendar'; // 'calendar' ou 'agenda'
+let selectedDateKey = null;
+let displayLayout = 'calendar';
 
-// État du placement, promo & billet courant pour PDF
+// État du placement, promo & liste des billets individuels courants
 let seatSelectionMode = 'auto';
 let selectedSeats = [];
 let activePromo = null;
-let currentTicketData = null;
+let currentIndividualTickets = []; // Tableau de billets unitaires : 1 billet = 1 QR code
 
-// Helper date locale YYYY-MM-DD (sans décalage fuseau horaire)
 function toLocalDateKey(dateObj) {
     const y = dateObj.getFullYear();
     const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -82,7 +81,7 @@ async function loadAllData(autoJumpToFirstSession = false) {
 
         const { data: resas, error: errR } = await sb
             .from('reservations')
-            .select(`*, seances(date_heure, titre_special), seance_categories(nom, zone)`)
+            .select(`*, seances(date_heure), seance_categories(nom, zone, prix, couleur)`)
             .order('created_at', { ascending: false });
 
         if (!errR) allReservations = resas || [];
@@ -94,7 +93,6 @@ async function loadAllData(autoJumpToFirstSession = false) {
 
         if (!errP) allPromos = promos || [];
 
-        // Au premier chargement, positionner le calendrier sur la prochaine séance à venir
         if (autoJumpToFirstSession && allSeances.length > 0) {
             const now = new Date();
             const upcoming = allSeances.find(s => new Date(s.date_heure) >= now) || allSeances[0];
@@ -155,7 +153,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// CALENDRIER INTERACTIF & AGENDA DU MOIS
+// CALENDRIER INTERACTIF & AGENDA DU MOIS (SANS TITRE SÉANCE)
 // =========================================================
 function setDisplayLayout(layout) {
     displayLayout = layout;
@@ -183,7 +181,6 @@ function changeCalendarMonth(delta) {
         currentCalYear--;
     }
 
-    // Sélectionner automatiquement le premier jour avec séance de ce nouveau mois
     const monthPrefix = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}`;
     const firstInMonth = allSeances.find(s => toLocalDateKey(new Date(s.date_heure)).startsWith(monthPrefix));
     selectedDateKey = firstInMonth ? toLocalDateKey(new Date(firstInMonth.date_heure)) : `${monthPrefix}-01`;
@@ -197,7 +194,6 @@ function selectCalendarDay(dateKey) {
 }
 
 function renderCalendarAndSessions() {
-    // Regrouper toutes les séances par date 'YYYY-MM-DD'
     const sessionsByDate = new Map();
     allSeances.forEach(s => {
         const key = toLocalDateKey(new Date(s.date_heure));
@@ -210,7 +206,6 @@ function renderCalendarAndSessions() {
     document.getElementById('calendar-month-title').textContent = monthLabel;
     document.getElementById('agenda-month-title').textContent = monthLabel;
 
-    // Compter les séances du mois affiché
     const monthPrefix = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}`;
     const monthSeances = allSeances.filter(s => toLocalDateKey(new Date(s.date_heure)).startsWith(monthPrefix));
     document.getElementById('calendar-month-count').textContent =
@@ -218,26 +213,22 @@ function renderCalendarAndSessions() {
             ? `${monthSeances.length} représentation${monthSeances.length > 1 ? 's' : ''} ce mois-ci`
             : 'Aucune représentation programmée ce mois-ci';
 
-    // Calculer les cases du calendrier (Lundi = 0 ... Dimanche = 6)
     const firstDayWeekday = (monthDate.getDay() + 6) % 7;
     const daysInMonth = new Date(currentCalYear, currentCalMonth + 1, 0).getDate();
 
     const grid = document.getElementById('calendar-days-grid');
     let cellsHtml = '';
 
-    // Cases vides avant le 1er du mois
     for (let i = 0; i < firstDayWeekday; i++) {
         cellsHtml += `<div class="h-14 sm:h-16 rounded-xl bg-white/[0.02]"></div>`;
     }
 
-    // Jours du mois
     for (let day = 1; day <= daysInMonth; day++) {
         const key = `${currentCalYear}-${String(currentCalMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         const daySeances = sessionsByDate.get(key) || [];
         const hasSessions = daySeances.length > 0;
         const isSelected = selectedDateKey === key;
 
-        // Vérifier si toutes les séances du jour sont complètes
         const allSoldOut = hasSessions && daySeances.every(s => {
             const rem = (s.seance_categories || []).reduce((acc, c) => acc + c.places_restantes, 0);
             return s.statut === 'complet' || rem === 0;
@@ -270,13 +261,8 @@ function renderCalendarAndSessions() {
     }
 
     grid.innerHTML = cellsHtml;
-
-    // Mettre à jour le panneau de droite (Séances du jour sélectionné)
     renderSelectedDayPanel(sessionsByDate);
-
-    // Mettre à jour aussi la vue Agenda compacte du mois
     renderMonthAgendaView(monthSeances);
-
     lucide.createIcons();
 }
 
@@ -317,8 +303,7 @@ function renderSelectedDayPanel(sessionsByDate) {
             ${daySeances.map(s => {
                 const dt = new Date(s.date_heure);
                 const timeStr = dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-                const hourNum = dt.getHours();
-                const momentLabel = hourNum < 18 ? 'Matinée' : 'Soirée';
+                const momentLabel = dt.getHours() < 18 ? 'Séance Matinée' : 'Séance Soirée';
 
                 const cats = (s.seance_categories || []).sort((a, b) => b.prix - a.prix);
                 const totalRestantes = cats.reduce((acc, c) => acc + c.places_restantes, 0);
@@ -333,10 +318,7 @@ function renderSelectedDayPanel(sessionsByDate) {
                                     <i data-lucide="clock" class="w-4 h-4 text-or"></i>
                                     ${timeStr}
                                 </span>
-                                <div>
-                                    <span class="text-xs font-bold text-ivoire block">${momentLabel}</span>
-                                    <span class="text-[11px] text-or">${s.titre_special}</span>
-                                </div>
+                                <span class="text-xs uppercase tracking-wider font-semibold text-ivoire/80">${momentLabel}</span>
                             </div>
                             ${isSoldOut
                                 ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`
@@ -344,7 +326,6 @@ function renderSelectedDayPanel(sessionsByDate) {
                             }
                         </div>
 
-                        <!-- Grille des tarifs de cette séance -->
                         <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-or/15 pt-3 mb-4 text-xs">
                             ${cats.map(c => `
                                 <div class="flex items-center justify-between">
@@ -367,7 +348,7 @@ function renderSelectedDayPanel(sessionsByDate) {
                                 ${isSoldOut ? 'disabled' : ''}
                                 class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
                                 <i data-lucide="ticket" class="w-4 h-4"></i>
-                                ${isSoldOut ? 'Complet' : 'Réserver cette séance'}
+                                ${isSoldOut ? 'Complet' : 'Réserver'}
                             </button>
                         </div>
                     </div>
@@ -409,7 +390,7 @@ function renderMonthAgendaView(monthSeances) {
                             <h4 class="font-theatre text-xl font-bold text-ivoire capitalize">${dateStr}</h4>
                             <span class="px-2.5 py-0.5 rounded-md bg-or/20 text-orClair font-bold text-xs">${timeStr}</span>
                         </div>
-                        <p class="text-xs text-ivoire/60 mt-0.5">${s.titre_special} • Dès <strong class="text-or">${minPrix} €</strong></p>
+                        <p class="text-xs text-ivoire/60 mt-0.5">Opéra de Vichy • Dès <strong class="text-or">${minPrix} €</strong></p>
                     </div>
                 </div>
 
@@ -425,7 +406,7 @@ function renderMonthAgendaView(monthSeances) {
 }
 
 // =========================================================
-// MODALE RÉSERVATION, CODES PROMO & E-BILLET PDF
+// MODALE RÉSERVATION & CONSTRUCTION DES BILLETS INDIVIDUELS
 // =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
@@ -439,7 +420,6 @@ function openBookingModal(seanceId) {
     document.getElementById('booking-step-success').classList.add('hidden');
 
     const d = new Date(selectedSeance.date_heure);
-    document.getElementById('modal-seance-title').textContent = selectedSeance.titre_special;
     document.getElementById('modal-seance-date').textContent = d.toLocaleDateString('fr-FR', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
     });
@@ -620,7 +600,7 @@ async function submitBooking(e) {
         if (!selectedRadio) return alert('Veuillez choisir une catégorie.');
 
         btn.disabled = true;
-        btn.textContent = 'Émission du E-Billet...';
+        btn.textContent = 'Génération des E-Billets...';
 
         const catId = selectedRadio.value;
         const qty = parseInt(document.getElementById('book-qty').value, 10);
@@ -640,16 +620,26 @@ async function submitBooking(e) {
             if (error) throw error;
 
             const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
-            showBookingConfirmation({
-                reference: data.reference,
-                nom,
-                dateIso: selectedSeance.date_heure,
-                titreSeance: selectedSeance.titre_special,
-                categorieLabel: `${catObj.nom} (${catObj.zone})`,
-                placementTexte: 'Placement libre en salle',
-                qty,
-                total: data.montant_total
-            });
+            const unitPrice = Number(data.montant_total) / qty;
+
+            // Construire autant de billets individuels que de places commandées (1 billet = 1 QR code)
+            const tickets = [];
+            for (let i = 1; i <= qty; i++) {
+                tickets.push({
+                    ticketCode: `${data.reference}-${String(i).padStart(2, '0')}`,
+                    dossierRef: data.reference,
+                    index: i,
+                    totalCount: qty,
+                    nom,
+                    dateIso: selectedSeance.date_heure,
+                    categorieNom: catObj.nom,
+                    zoneLabel: catObj.zone,
+                    siegeLabel: 'Placement libre',
+                    prixUnitaire: unitPrice
+                });
+            }
+
+            showIndividualTicketsConfirmation(tickets);
             await loadAllData(false);
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation.');
@@ -663,20 +653,22 @@ async function submitBooking(e) {
         }
 
         btn.disabled = true;
-        btn.textContent = 'Émission des E-Billets...';
+        btn.textContent = 'Génération des E-Billets...';
 
         try {
             const byCat = {};
             selectedSeats.forEach(s => {
                 if (!byCat[s.catId]) byCat[s.catId] = [];
-                byCat[s.catId].push(s.id);
+                byCat[s.catId].push(s);
             });
 
-            const refs = [];
-            let grandTotal = 0;
+            const tickets = [];
             let promoUsed = false;
+            let globalIdx = 1;
+            const totalSeatsCount = selectedSeats.length;
 
-            for (const [catId, seatIds] of Object.entries(byCat)) {
+            for (const [catId, seatObjs] of Object.entries(byCat)) {
+                const seatIds = seatObjs.map(s => s.id);
                 const { data, error } = await sb.rpc('reserver_billets', {
                     p_seance_id: selectedSeance.id,
                     p_categorie_id: catId,
@@ -689,23 +681,25 @@ async function submitBooking(e) {
                 });
                 if (error) throw error;
                 if (promoCodeStr) promoUsed = true;
-                refs.push(data.reference);
-                grandTotal += Number(data.montant_total);
+
+                const unitPrice = Number(data.montant_total) / seatIds.length;
+                seatObjs.forEach((sObj, localIdx) => {
+                    tickets.push({
+                        ticketCode: `${data.reference}-${String(localIdx + 1).padStart(2, '0')}`,
+                        dossierRef: data.reference,
+                        index: globalIdx++,
+                        totalCount: totalSeatsCount,
+                        nom,
+                        dateIso: selectedSeance.date_heure,
+                        categorieNom: sObj.catObj.nom,
+                        zoneLabel: sObj.zoneLabel,
+                        siegeLabel: `Fauteuil ${sObj.id}`,
+                        prixUnitaire: unitPrice
+                    });
+                });
             }
 
-            const uniqueCats = [...new Set(selectedSeats.map(s => s.catObj.nom))].join(' / ');
-            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.zoneLabel})`).join(', ');
-
-            showBookingConfirmation({
-                reference: refs.join(' / '),
-                nom,
-                dateIso: selectedSeance.date_heure,
-                titreSeance: selectedSeance.titre_special,
-                categorieLabel: uniqueCats,
-                placementTexte: `Fauteuils : ${seatsSummary}`,
-                qty: selectedSeats.length,
-                total: grandTotal
-            });
+            showIndividualTicketsConfirmation(tickets);
             await loadAllData(false);
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation des fauteuils.');
@@ -716,25 +710,56 @@ async function submitBooking(e) {
     }
 }
 
-function showBookingConfirmation(ticketObj) {
-    currentTicketData = ticketObj;
+// =========================================================
+// AFFICHAGE & GÉNÉRATION DES QR CODES INDIVIDUELS
+// =========================================================
+function showIndividualTicketsConfirmation(tickets) {
+    currentIndividualTickets = tickets;
 
-    document.getElementById('ticket-ref').textContent = ticketObj.reference;
-    document.getElementById('ticket-details').innerHTML = `
-        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Spectateur</span><strong class="text-ivoire text-base">${ticketObj.nom}</strong></div>
-        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Représentation</span><strong class="text-ivoire capitalize">${new Date(ticketObj.dateIso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></div>
-        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Catégorie & Placement</span><strong class="text-or">${ticketObj.categorieLabel}</strong><span class="block text-xs text-ivoire/85 mt-0.5">${ticketObj.placementTexte}</span></div>
-        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Validité</span><strong class="text-ivoire">${ticketObj.qty} entrée(s)</strong> — <span class="text-or font-bold">${Number(ticketObj.total).toFixed(2)} € TTC</span></div>
+    document.getElementById('success-subtitle').textContent =
+        `${tickets.length} E-Billet${tickets.length > 1 ? 's' : ''} individuel${tickets.length > 1 ? 's' : ''} généré${tickets.length > 1 ? 's' : ''} (1 QR Code unique par entrée).`;
+
+    document.getElementById('btn-download-pdf').innerHTML = `
+        <i data-lucide="download" class="w-4 h-4"></i>
+        Télécharger ${tickets.length > 1 ? `mes ${tickets.length} E-Billets PDF` : 'mon E-Billet PDF'}
     `;
 
-    const canvas = document.getElementById('ticket-qr-canvas');
-    new QRious({
-        element: canvas,
-        value: `OPERA-VICHY|LE7ECIEL|${ticketObj.reference}|${ticketObj.nom}|QTE:${ticketObj.qty}`,
-        size: 110,
-        background: '#ffffff',
-        foreground: '#160409',
-        level: 'H'
+    const previewContainer = document.getElementById('individual-tickets-preview');
+    previewContainer.innerHTML = tickets.map((t, idx) => {
+        const dStr = new Date(t.dateIso).toLocaleString('fr-FR', {
+            weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+        return `
+            <div class="bg-gradient-to-r from-[#23060E] to-[#160409] border border-or/60 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-lg">
+                <div class="space-y-1 min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-or text-velours">Billet ${t.index}/${t.totalCount}</span>
+                        <span class="font-mono text-xs text-orClair font-bold">${t.ticketCode}</span>
+                    </div>
+                    <div class="font-bold text-sm text-ivoire truncate">${t.nom}</div>
+                    <div class="text-xs text-ivoire/75 capitalize">${dStr}</div>
+                    <div class="text-xs text-or font-semibold">${t.categorieNom} • ${t.siegeLabel} (${t.zoneLabel})</div>
+                </div>
+                <div class="bg-white p-1.5 rounded-xl border border-or shrink-0">
+                    <canvas id="qr-preview-${idx}" width="78" height="78"></canvas>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // Générer un QR Code distinct sur chaque canvas
+    tickets.forEach((t, idx) => {
+        const canvas = document.getElementById(`qr-preview-${idx}`);
+        if (canvas) {
+            new QRious({
+                element: canvas,
+                value: `OPERA-VICHY|LE7ECIEL|${t.ticketCode}|${t.nom}|${t.siegeLabel}|${t.dateIso}`,
+                size: 78,
+                background: '#ffffff',
+                foreground: '#160409',
+                level: 'H'
+            });
+        }
     });
 
     document.getElementById('booking-step-form').classList.add('hidden');
@@ -743,124 +768,235 @@ function showBookingConfirmation(ticketObj) {
 }
 
 // =========================================================
-// GÉNÉRATION D'UN VRAI E-BILLET PDF (1 SEULE PAGE COULEUR)
+// PDF HAUTE COUTURE OPÉRA DE VICHY (2 BILLETS PAR PAGE A4)
 // =========================================================
 function downloadTicketPDF() {
-    if (!currentTicketData) return;
+    if (!currentIndividualTickets || currentIndividualTickets.length === 0) return;
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const cleanText = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-    const t = currentTicketData;
-    const dateFormatted = new Date(t.dateIso).toLocaleString('fr-FR', {
-        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
-    });
-
-    doc.setFillColor(250, 246, 238);
+    // Page 1 : Fond ivoire parchemin léger
+    doc.setFillColor(248, 243, 232);
     doc.rect(0, 0, 210, 297, 'F');
 
+    currentIndividualTickets.forEach((t, idx) => {
+        // 2 billets par page A4 (position haute y=14, position basse y=148)
+        if (idx > 0 && idx % 2 === 0) {
+            doc.addPage();
+            doc.setFillColor(248, 243, 232);
+            doc.rect(0, 0, 210, 297, 'F');
+        }
+
+        const slotOnPage = idx % 2; // 0 = haut, 1 = bas
+        const x = 12;
+        const y = slotOnPage === 0 ? 14 : 148;
+        const w = 186;
+        const h = 120;
+
+        drawLuxuryOperaTicketOnPdf(doc, t, x, y, w, h, cleanText);
+
+        // Ligne de découpe ciseaux entre les 2 billets de la page
+        if (slotOnPage === 0 && idx + 1 < currentIndividualTickets.length) {
+            doc.setDrawColor(160, 130, 70);
+            doc.setLineWidth(0.3);
+            doc.setLineDashPattern([3, 3], 0);
+            doc.line(12, 141, 198, 141);
+            doc.setLineDashPattern([], 0);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7);
+            doc.setTextColor(140, 110, 60);
+            doc.text('DECOUPER SELON LE POINTILLE', 105, 139.5, { align: 'center' });
+        }
+    });
+
+    // Pied de page discret sur la dernière page
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(90, 65, 70);
+    doc.text('OPERA DE VICHY - 1 Rue du Casino, 03200 Vichy  |  Chaque billet dispose d un QR Code unique controle a l entree.', 105, 286, { align: 'center' });
+
+    const firstRef = cleanText(currentIndividualTickets[0].dossierRef).replace(/[^a-zA-Z0-9-]/g, '_');
+    doc.save(`E-Billets-Le7emeCiel-${firstRef}.pdf`);
+}
+
+function drawLuxuryOperaTicketOnPdf(doc, t, x, y, w, h, cleanText) {
+    const stubX = x + 132; // Souche détachable à droite (54 mm de large)
+
+    // 1. Fond principal Velours Bordeaux Profond
     doc.setFillColor(24, 5, 10);
-    doc.roundedRect(15, 18, 180, 118, 5, 5, 'F');
+    doc.roundedRect(x, y, w, h, 4, 4, 'F');
 
+    // Fond légèrement plus clair sur la souche droite
+    doc.setFillColor(36, 8, 16);
+    doc.roundedRect(stubX, y, w - 132, h, 4, 4, 'F');
+
+    // 2. Double encadrement doré Art Nouveau
     doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(1.2);
-    doc.roundedRect(15, 18, 180, 118, 5, 5, 'S');
-    doc.setLineWidth(0.3);
-    doc.roundedRect(18, 21, 174, 112, 3, 3, 'S');
+    doc.setLineWidth(1.1);
+    doc.roundedRect(x, y, w, h, 4, 4, 'S');
+    doc.setLineWidth(0.35);
+    doc.roundedRect(x + 2.5, y + 2.5, w - 5, h - 5, 2.5, 2.5, 'S');
 
+    // Ornements dorés aux 4 coins intérieurs
+    const corners = [
+        [x + 5, y + 5], [x + w - 5, y + 5],
+        [x + 5, y + h - 5], [x + w - 5, y + h - 5]
+    ];
     doc.setFillColor(212, 175, 55);
-    doc.rect(18, 21, 174, 22, 'F');
+    corners.forEach(([cx, cy]) => doc.circle(cx, cy, 1.1, 'F'));
+
+    // 3. Ligne pointillée verticale de séparation de souche + encoches semi-circulaires
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.5);
+    doc.setLineDashPattern([2, 2], 0);
+    doc.line(stubX, y + 4, stubX, y + h - 4);
+    doc.setLineDashPattern([], 0);
+
+    // Encoches de billet de théâtre en haut et en bas de la ligne de souche
+    doc.setFillColor(248, 243, 232);
+    doc.circle(stubX, y, 3.2, 'F');
+    doc.circle(stubX, y + h, 3.2, 'F');
+
+    // 4. Bandeau Supérieur Doré (Partie gauche)
+    doc.setFillColor(212, 175, 55);
+    doc.rect(x + 2.5, y + 7, 127, 18, 'F');
 
     doc.setTextColor(24, 5, 10);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text('LE 7EME CIEL', 24, 32);
+    doc.setFontSize(16);
+    doc.text('LE 7EME CIEL', x + 8, y + 16.5);
 
-    doc.setFontSize(8.5);
     doc.setFont('helvetica', 'normal');
-    doc.text('LA GRANDE COMEDIE MUSICALE  |  OPERA DE VICHY', 24, 38.5);
-
-    doc.setFillColor(24, 5, 10);
-    doc.roundedRect(138, 25, 48, 13, 3, 3, 'F');
-    doc.setTextColor(243, 229, 171);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text(cleanText(t.reference), 162, 33.2, { align: 'center' });
-
-    doc.setTextColor(212, 175, 55);
-    doc.setFontSize(8);
-    doc.text('SPECTATEUR', 24, 54);
-    doc.setTextColor(250, 246, 238);
-    doc.setFontSize(13);
-    doc.text(cleanText(t.nom).toUpperCase(), 24, 60.5);
-
-    doc.setTextColor(212, 175, 55);
-    doc.setFontSize(8);
-    doc.text('DATE & HEURE DE REPRESENTATION', 24, 71);
-    doc.setTextColor(250, 246, 238);
-    doc.setFontSize(11);
-    doc.text(cleanText(dateFormatted).toUpperCase(), 24, 77);
-
-    doc.setTextColor(212, 175, 55);
-    doc.setFontSize(8);
-    doc.text('CATEGORIE & PLACEMENT', 24, 88);
-    doc.setTextColor(243, 229, 171);
-    doc.setFontSize(11);
-    doc.text(cleanText(t.categorieLabel), 24, 94);
-
-    doc.setTextColor(250, 246, 238);
-    doc.setFontSize(9.5);
-    doc.setFont('helvetica', 'normal');
-    const placementLines = doc.splitTextToSize(cleanText(t.placementTexte), 110);
-    doc.text(placementLines, 24, 100);
-
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(142, 48, 42, 42, 3, 3, 'F');
-
-    const qrCanvas = document.getElementById('ticket-qr-canvas');
-    if (qrCanvas) {
-        doc.addImage(qrCanvas.toDataURL('image/png'), 'PNG', 145, 51, 36, 36);
-    }
-
-    doc.setTextColor(243, 229, 171);
     doc.setFontSize(7.5);
+    doc.text('LA GRANDE COMEDIE MUSICALE  -  OPERA DE VICHY', x + 8, y + 22);
+
+    // Badge Compteur Billet (ex: BILLET 1 / 6) en haut à droite du bandeau
+    doc.setFillColor(24, 5, 10);
+    doc.roundedRect(x + 98, y + 10, 28, 12, 2, 2, 'F');
+    doc.setTextColor(243, 229, 171);
     doc.setFont('helvetica', 'bold');
-    doc.text('SCAN ENTREE SALLE', 163, 96, { align: 'center' });
+    doc.setFontSize(8);
+    doc.text(`BILLET ${t.index}/${t.totalCount}`, x + 112, y + 17.5, { align: 'center' });
+
+    // 5. Détails du Billet (Colonne Principale Gauche)
+    const leftPad = x + 9;
+
+    // Spectateur
+    doc.setTextColor(212, 175, 55);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.text('TITULAIRE DU BILLET', leftPad, y + 34);
+
+    doc.setTextColor(250, 246, 238);
+    doc.setFontSize(12);
+    doc.text(cleanText(t.nom).toUpperCase(), leftPad, y + 40);
+
+    // Date & Heure
+    const dateObj = new Date(t.dateIso);
+    const dateFull = dateObj.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const timeFull = dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
     doc.setTextColor(212, 175, 55);
-    doc.setFontSize(10);
-    doc.text(`${t.qty} BILLET(S) - ${Number(t.total).toFixed(2)} EUR`, 163, 104, { align: 'center' });
+    doc.setFontSize(7);
+    doc.text('DATE & HEURE DE REPRESENTATION', leftPad, y + 50);
 
+    doc.setTextColor(250, 246, 238);
+    doc.setFontSize(10.5);
+    doc.text(`${cleanText(dateFull).toUpperCase()} A ${timeFull}`, leftPad, y + 56);
+
+    // Encadré Placement / Fauteuil mis en valeur
+    doc.setFillColor(42, 10, 20);
     doc.setDrawColor(212, 175, 55);
-    doc.setLineDashPattern([2, 2], 0);
-    doc.line(18, 116, 192, 116);
-    doc.setLineDashPattern([], 0);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(leftPad, y + 63, 118, 25, 2.5, 2.5, 'FD');
+
+    doc.setTextColor(212, 175, 55);
+    doc.setFontSize(7);
+    doc.text('CATEGORIE & PLACE ATTRIBUEE', leftPad + 4, y + 69.5);
 
     doc.setTextColor(243, 229, 171);
-    doc.setFontSize(8.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text('OPERA DE VICHY - 1 Rue du Casino, 03200 Vichy', 24, 124.5);
-    doc.text('Ouverture des portes 45 min avant le spectacle', 186, 124.5, { align: 'right' });
-
-    doc.setDrawColor(180, 150, 90);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(15, 146, 180, 42, 3, 3, 'S');
-
-    doc.setTextColor(40, 8, 17);
+    doc.setFontSize(11.5);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('INFORMATIONS PRATIQUES & CONDITIONS D ACCES', 22, 155);
+    doc.text(`${cleanText(t.categorieNom).toUpperCase()}  -  ${cleanText(t.siegeLabel).toUpperCase()}`, leftPad + 4, y + 76.5);
 
+    doc.setTextColor(250, 246, 238);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    doc.setTextColor(70, 50, 55);
-    doc.text('- Ce E-Billet est personnel et muni d un QR Code unique controle a l entree de l Opera de Vichy.', 22, 163);
-    doc.text('- Vous pouvez presenter ce document imprime ou directement sur l ecran de votre smartphone.', 22, 169.5);
-    doc.text('- Tout retardataire ne pourra acceder a la salle qu a l entracte ou selon les consignes du personnel.', 22, 176);
-    doc.text('- Spectacle : ' + cleanText(t.titreSeance), 22, 182.5);
+    doc.text(`Zone : ${cleanText(t.zoneLabel)}`, leftPad + 4, y + 83);
 
-    const safeRef = cleanText(t.reference).replace(/[^a-zA-Z0-9-]/g, '_');
-    doc.save(`E-Billet-Le7emeCiel-${safeRef}.pdf`);
+    // Pied de la partie gauche
+    doc.setTextColor(212, 175, 55);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text(`TARIF : ${Number(t.prixUnitaire).toFixed(2)} EUR TTC`, leftPad, y + 98);
+
+    doc.setTextColor(200, 185, 165);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.text('Ouverture des portes 45 min avant le lever de rideau.', leftPad, y + 105);
+    doc.text('Opera de Vichy - 1 Rue du Casino, 03200 Vichy', leftPad, y + 110.5);
+
+    // 6. SOUCHE DE CONTRÔLE À DROITE (QR CODE UNIQUE + NUMÉRO)
+    const stubCenterX = stubX + (w - 132) / 2;
+
+    doc.setTextColor(243, 229, 171);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('CONTROLE ENTREE', stubCenterX, y + 14, { align: 'center' });
+
+    doc.setFontSize(7);
+    doc.setTextColor(212, 175, 55);
+    doc.text('OPERA DE VICHY', stubCenterX, y + 19.5, { align: 'center' });
+
+    // Générer un QR Code dédié hors-écran pour ce billet précis
+    const offscreenCanvas = document.createElement('canvas');
+    new QRious({
+        element: offscreenCanvas,
+        value: `OPERA-VICHY|LE7ECIEL|${t.ticketCode}|${t.nom}|${t.siegeLabel}|${t.dateIso}`,
+        size: 240,
+        background: '#ffffff',
+        foreground: '#160409',
+        level: 'H'
+    });
+
+    // Cadre blanc + bordure dorée pour le QR code
+    const qrBoxSize = 40;
+    const qrX = stubCenterX - qrBoxSize / 2;
+    const qrY = y + 25;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(qrX, qrY, qrBoxSize, qrBoxSize, 2.5, 2.5, 'FD');
+    doc.addImage(offscreenCanvas.toDataURL('image/png'), 'PNG', qrX + 2, qrY + 2, qrBoxSize - 4, qrBoxSize - 4);
+
+    // Numéro unique du billet sous le QR Code
+    doc.setTextColor(250, 246, 238);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(cleanText(t.ticketCode), stubCenterX, y + 73, { align: 'center' });
+
+    // Rappel fauteuil sur la souche
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(212, 175, 55);
+    doc.text(cleanText(t.siegeLabel).toUpperCase(), stubCenterX, y + 81, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(243, 229, 171);
+    doc.text(cleanText(t.categorieNom), stubCenterX, y + 86.5, { align: 'center' });
+
+    // Petit code-barres graphique décoratif en bas de la souche
+    const bars = [2, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 2];
+    let barX = stubCenterX - 18;
+    doc.setFillColor(212, 175, 55);
+    bars.forEach((bw, bIdx) => {
+        if (bIdx % 2 === 0) {
+            doc.rect(barX, y + 96, bw * 0.8, 12, 'F');
+        }
+        barX += bw * 1.1;
+    });
 }
 
 // =========================================================
@@ -878,7 +1014,9 @@ function searchMyTickets(e) {
     const resultsEl = document.getElementById('mytickets-results');
 
     const matches = allReservations.filter(r =>
-        r.reference.toLowerCase() === q || r.client_email.toLowerCase() === q
+        r.reference.toLowerCase() === q ||
+        r.client_email.toLowerCase() === q ||
+        q.startsWith(r.reference.toLowerCase())
     );
 
     if (matches.length === 0) {
@@ -896,7 +1034,7 @@ function searchMyTickets(e) {
             <div class="bg-velours border border-or/35 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="text-xs space-y-1">
                     <span class="font-mono font-bold text-or">${r.reference}</span>
-                    <div class="font-bold text-sm text-ivoire">${r.client_nom} (${r.quantite} billet(s))</div>
+                    <div class="font-bold text-sm text-ivoire">${r.client_nom} (${r.quantite} billet${r.quantite > 1 ? 's' : ''})</div>
                     <div class="text-ivoire/70 capitalize">${new Date(dateStr).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
                     <div class="text-orClair">${siegesStr}</div>
                 </div>
@@ -913,25 +1051,34 @@ function reopenTicketPdf(resId) {
     if (!r) return;
     closeModal('modal-mytickets');
 
-    const placementTexte = (r.sieges && r.sieges.length > 0)
-        ? `Fauteuils : ${r.sieges.join(', ')}`
-        : 'Placement libre en salle';
+    const unitPrice = Number(r.montant_total) / r.quantite;
+    const catNom = r.seance_categories ? r.seance_categories.nom : 'Billet';
+    const zoneNom = r.seance_categories ? r.seance_categories.zone : 'Opéra de Vichy';
+    const dateIso = r.seances ? r.seances.date_heure : new Date().toISOString();
 
-    showBookingConfirmation({
-        reference: r.reference,
-        nom: r.client_nom,
-        dateIso: r.seances ? r.seances.date_heure : new Date().toISOString(),
-        titreSeance: r.seances ? r.seances.titre_special : 'Représentation Officielle',
-        categorieLabel: r.seance_categories ? `${r.seance_categories.nom} (${r.seance_categories.zone})` : 'Billet Standard',
-        placementTexte: placementTexte,
-        qty: r.quantite,
-        total: r.montant_total
-    });
+    const tickets = [];
+    for (let i = 0; i < r.quantite; i++) {
+        const seatName = (r.sieges && r.sieges[i]) ? `Fauteuil ${r.sieges[i]}` : 'Placement libre';
+        tickets.push({
+            ticketCode: `${r.reference}-${String(i + 1).padStart(2, '0')}`,
+            dossierRef: r.reference,
+            index: i + 1,
+            totalCount: r.quantite,
+            nom: r.client_nom,
+            dateIso: dateIso,
+            categorieNom: catNom,
+            zoneLabel: zoneNom,
+            siegeLabel: seatName,
+            prixUnitaire: unitPrice
+        });
+    }
+
+    showIndividualTicketsConfirmation(tickets);
     document.getElementById('modal-booking').classList.remove('hidden');
 }
 
 // =========================================================
-// ESPACE GESTION (ADMIN)
+// ESPACE GESTION (ADMIN) — SANS TITRE DE SÉANCE
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
@@ -1005,22 +1152,19 @@ async function submitBulkSeances(e) {
     if (creationMode === 'single') {
         const dateVal = document.getElementById('single-date').value;
         const timeVal = document.getElementById('single-time').value;
-        const titleVal = document.getElementById('single-title').value.trim();
         if (!dateVal || !timeVal) {
             btn.disabled = false;
             btn.textContent = 'Générer & Publier';
             return alert('Renseigne la date et l’heure.');
         }
         seancesToCreate.push({
-            date_heure: new Date(`${dateVal}T${timeVal}:00`).toISOString(),
-            titre_special: titleVal || 'Représentation Officielle'
+            date_heure: new Date(`${dateVal}T${timeVal}:00`).toISOString()
         });
     } else {
         const startStr = document.getElementById('multi-start').value;
         const endStr = document.getElementById('multi-end').value;
         const times = document.getElementById('multi-times').value.split(',').map(t => t.trim()).filter(Boolean);
         const allowedDays = [...document.querySelectorAll('.multi-day:checked')].map(cb => parseInt(cb.value, 10));
-        const titleVal = document.getElementById('multi-title').value.trim();
 
         if (!startStr || !endStr || times.length === 0 || allowedDays.length === 0) {
             btn.disabled = false;
@@ -1038,8 +1182,7 @@ async function submitBulkSeances(e) {
                 const dd = String(current.getDate()).padStart(2, '0');
                 times.forEach(t => {
                     seancesToCreate.push({
-                        date_heure: new Date(`${yyyy}-${mm}-${dd}T${t}:00`).toISOString(),
-                        titre_special: titleVal || 'Représentation Officielle'
+                        date_heure: new Date(`${yyyy}-${mm}-${dd}T${t}:00`).toISOString()
                     });
                 });
             }
@@ -1152,8 +1295,7 @@ function renderAdminDashboard() {
                 <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-bold text-ivoire capitalize">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
-                            <span class="text-xs px-2 py-0.5 rounded bg-or/20 text-orClair">${s.titre_special}</span>
+                            <span class="font-bold text-ivoire capitalize">${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
                         </div>
                         <div class="flex flex-wrap gap-2.5 mt-2.5">
                             ${cats.map(c => `
