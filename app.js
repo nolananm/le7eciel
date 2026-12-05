@@ -5,6 +5,7 @@ const SUPABASE_URL = 'https://tsvszkwrvempllfgbqpp.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_KnvrnprKiIvtoQmMJI9r5Q_dEAbOnZ-';
 const ADMIN_PIN = '2026';
 const SEAT_CHOICE_FEE = 3.00;
+const REDUCED_TARIFF_DISCOUNT = 0.25; // -25% pour Tarif Réduit
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -85,7 +86,6 @@ function applySelectedSeatsFromMap(seanceId, seats) {
 
 async function loadAllData(autoJumpToFirstSession = false) {
     try {
-        // 1. Paramètres du site (Maintenance)
         const { data: settings } = await sb
             .from('site_settings')
             .select('*')
@@ -97,7 +97,6 @@ async function loadAllData(autoJumpToFirstSession = false) {
             applyMaintenanceOverlay();
         }
 
-        // 2. Séances & catégories
         const { data: seances, error: errS } = await sb
             .from('seances')
             .select(`*, seance_categories(*)`)
@@ -106,7 +105,6 @@ async function loadAllData(autoJumpToFirstSession = false) {
         if (errS) throw errS;
         allSeances = seances || [];
 
-        // 3. Réservations
         const { data: resas, error: errR } = await sb
             .from('reservations')
             .select(`*, seances(date_heure), seance_categories(nom, zone, prix, couleur)`)
@@ -114,7 +112,6 @@ async function loadAllData(autoJumpToFirstSession = false) {
 
         if (!errR) allReservations = resas || [];
 
-        // 4. Codes promo
         const { data: promos, error: errP } = await sb
             .from('promo_codes')
             .select('*')
@@ -199,7 +196,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// COMPTE À REBOURS EN DIRECT POUR OUVERTURE BILLETTERIE
+// COMPTE À REBOURS EN DIRECT
 // =========================================================
 function formatCountdownString(targetIso) {
     const diff = new Date(targetIso).getTime() - Date.now();
@@ -405,7 +402,6 @@ function renderSelectedDayPanel(sessionsByDate) {
                 const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
                 const isOpen = isSessionOpenForPublic(s);
 
-                // Badge statut
                 let statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">En vente</span>`;
                 if (isSoldOut) {
                     statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`;
@@ -413,7 +409,6 @@ function renderSelectedDayPanel(sessionsByDate) {
                     statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">Ouverture programmée</span>`;
                 }
 
-                // Zone basse : bouton réserver OU compte à rebours d'ouverture
                 let footerHtml = '';
                 if (isSoldOut) {
                     footerHtml = `
@@ -555,6 +550,7 @@ function openBookingModal(seanceId) {
     selectedSeats = [];
     activePromo = null;
     document.getElementById('book-promo-input').value = '';
+    document.getElementById('book-tariff-type').value = 'plein';
     document.getElementById('promo-feedback').classList.add('hidden');
     document.getElementById('booking-step-form').classList.remove('hidden');
     document.getElementById('booking-step-success').classList.add('hidden');
@@ -688,15 +684,18 @@ function updateBookingTotal() {
         badgeEl.classList.add('hidden');
         const selectedRadio = document.querySelector('input[name="book-cat"]:checked');
         const qtyInput = document.getElementById('book-qty');
+        const tariffType = document.getElementById('book-tariff-type').value;
+
         if (!selectedRadio) {
             totalEl.textContent = '0,00 €';
             discountTag.classList.add('hidden');
             return;
         }
-        const prix = parseFloat(selectedRadio.dataset.prix);
+        const basePrix = parseFloat(selectedRadio.dataset.prix);
+        const effectivePrix = tariffType === 'reduit' ? basePrix * (1 - REDUCED_TARIFF_DISCOUNT) : basePrix;
         const max = parseInt(selectedRadio.dataset.max, 10);
         if (parseInt(qtyInput.value, 10) > max) qtyInput.value = max;
-        subTotal = prix * (parseInt(qtyInput.value, 10) || 1);
+        subTotal = effectivePrix * (parseInt(qtyInput.value, 10) || 1);
     } else {
         if (selectedSeats.length === 0) {
             badgeEl.classList.add('hidden');
@@ -714,7 +713,7 @@ function updateBookingTotal() {
             ? (subTotal * Number(activePromo.valeur) / 100)
             : Math.min(subTotal, Number(activePromo.valeur));
         discountTag.classList.remove('hidden');
-        discountTag.textContent = `(Remise -${discount.toFixed(2).replace('.', ',')} €)`;
+        discountTag.textContent = `(Remise promo -${discount.toFixed(2).replace('.', ',')} €)`;
     } else {
         discountTag.classList.add('hidden');
     }
@@ -739,6 +738,12 @@ async function submitBooking(e) {
 
         const catId = selectedRadio.value;
         const qty = parseInt(document.getElementById('book-qty').value, 10);
+        const tariffType = document.getElementById('book-tariff-type').value;
+        const basePrix = parseFloat(selectedRadio.dataset.prix);
+
+        // Si tarif réduit (-25%), on passe la réduction en négatif via p_supplement_unitaire
+        const tariffDelta = tariffType === 'reduit' ? -(basePrix * REDUCED_TARIFF_DISCOUNT) : 0;
+        const tariffLabel = tariffType === 'reduit' ? 'Tarif Réduit (-25%)' : 'Tarif Plein';
 
         try {
             const { data, error } = await sb.rpc('reserver_billets', {
@@ -748,7 +753,7 @@ async function submitBooking(e) {
                 p_client_email: email,
                 p_quantite: qty,
                 p_sieges: [],
-                p_supplement_unitaire: 0,
+                p_supplement_unitaire: tariffDelta,
                 p_code_promo: promoCodeStr,
                 p_is_admin: false
             });
@@ -770,7 +775,7 @@ async function submitBooking(e) {
                     categorieNom: catObj.nom,
                     categorieCouleur: catObj.couleur,
                     zoneLabel: catObj.zone,
-                    siegeLabel: 'Placement libre',
+                    siegeLabel: `Placement libre (${tariffLabel})`,
                     prixUnitaire: unitPrice
                 });
             }
@@ -849,10 +854,14 @@ async function submitBooking(e) {
 }
 
 // =========================================================
-// AFFICHAGE & GÉNÉRATION DES QR CODES INDIVIDUELS
+// APERÇU VISUEL HD DES BILLETS & PDF (1 BILLET PAR PAGE)
 // =========================================================
-function showIndividualTicketsConfirmation(tickets) {
+async function showIndividualTicketsConfirmation(tickets) {
     currentIndividualTickets = tickets;
+
+    if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+    }
 
     document.getElementById('success-subtitle').textContent =
         `${tickets.length} E-Billet${tickets.length > 1 ? 's' : ''} individuel${tickets.length > 1 ? 's' : ''} généré${tickets.length > 1 ? 's' : ''} (1 QR Code unique par entrée).`;
@@ -862,42 +871,16 @@ function showIndividualTicketsConfirmation(tickets) {
         Télécharger ${tickets.length > 1 ? `mes ${tickets.length} E-Billets PDF` : 'mon E-Billet PDF'}
     `;
 
+    // Afficher directement l'aperçu HD graphique de chaque billet !
     const previewContainer = document.getElementById('individual-tickets-preview');
-    previewContainer.innerHTML = tickets.map((t, idx) => {
-        const dStr = new Date(t.dateIso).toLocaleString('fr-FR', {
-            weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
-        });
+    previewContainer.innerHTML = tickets.map(t => {
+        const imgUrl = renderLuxuryTicketCanvas(t);
         return `
-            <div class="bg-gradient-to-r from-[#23060E] to-[#160409] border border-or/60 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-lg">
-                <div class="space-y-1 min-w-0 flex-1">
-                    <div class="flex items-center gap-2">
-                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-or text-velours">Billet ${t.index}/${t.totalCount}</span>
-                        <span class="font-mono text-xs text-orClair font-bold">${t.ticketCode}</span>
-                    </div>
-                    <div class="font-bold text-sm text-ivoire truncate">${t.nom}</div>
-                    <div class="text-xs text-ivoire/75 capitalize">${dStr}</div>
-                    <div class="text-xs text-or font-semibold">${t.categorieNom} • ${t.siegeLabel} (${t.zoneLabel})</div>
-                </div>
-                <div class="bg-white p-1.5 rounded-xl border border-or shrink-0">
-                    <canvas id="qr-preview-${idx}" width="78" height="78"></canvas>
-                </div>
+            <div class="rounded-2xl overflow-hidden border border-or/50 shadow-xl">
+                <img src="${imgUrl}" alt="E-Billet ${t.ticketCode}" class="w-full h-auto block" />
             </div>
         `;
     }).join('');
-
-    tickets.forEach((t, idx) => {
-        const canvas = document.getElementById(`qr-preview-${idx}`);
-        if (canvas) {
-            new QRious({
-                element: canvas,
-                value: `OPERA-VICHY|LE7ECIEL|${t.ticketCode}|${t.nom}|${t.siegeLabel}|${t.dateIso}`,
-                size: 78,
-                background: '#ffffff',
-                foreground: '#160409',
-                level: 'H'
-            });
-        }
-    });
 
     document.getElementById('booking-step-form').classList.add('hidden');
     document.getElementById('booking-step-success').classList.remove('hidden');
@@ -1067,7 +1050,7 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fillText('CATÉGORIE & PLACE ATTRIBUÉE', leftX + 62, 384);
 
     ctx.fillStyle = '#F3E5AB';
-    ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`${t.categorieNom} — ${t.siegeLabel}`, leftX + 62, 422);
 
     ctx.fillStyle = 'rgba(250, 246, 238, 0.8)';
@@ -1121,8 +1104,8 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fillText(t.ticketCode, stubCenterX, 442);
 
     ctx.fillStyle = '#D4AF37';
-    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(t.siegeLabel, stubCenterX, 482);
+    ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(t.siegeLabel.length > 22 ? t.siegeLabel.slice(0, 22) + '…' : t.siegeLabel, stubCenterX, 482);
 
     ctx.fillStyle = 'rgba(243, 229, 171, 0.8)';
     ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
@@ -1274,7 +1257,105 @@ function reopenTicketPdf(resId) {
 }
 
 // =========================================================
-// ESPACE RÉGIE (ADMIN) : SÉANCES, COMPLET, BLOCAGE & GUICHET
+// ESPACE RÉGIE : CONTRÔLE ENTRÉE (SCANNER) & EXPORT CSV
+// =========================================================
+async function handleTicketScan(e) {
+    e.preventDefault();
+    const input = document.getElementById('scan-ticket-input');
+    const resultBox = document.getElementById('scan-result-box');
+    let rawValue = input.value.trim();
+    if (!rawValue) return;
+
+    // Si le QR Code complet est scanné (OPERA-VICHY|LE7ECIEL|7CIEL-XXXXXX-01|...), extraire le code billet
+    if (rawValue.includes('|')) {
+        const parts = rawValue.split('|');
+        if (parts.length >= 3) rawValue = parts[2];
+    }
+
+    const { data, error } = await sb.rpc('valider_entree_billet', {
+        p_code_billet: rawValue
+    });
+
+    resultBox.classList.remove('hidden');
+
+    if (error || !data || data.status === 'invalid') {
+        resultBox.className = 'mt-6 p-5 rounded-2xl border border-red-500/50 bg-red-950/60 text-left';
+        resultBox.innerHTML = `
+            <div class="flex items-center gap-3 text-red-300 font-bold text-base">
+                <i data-lucide="x-circle" class="w-6 h-6 shrink-0"></i>
+                <span>BILLET INVALIDE OU INCONNU</span>
+            </div>
+            <p class="text-xs text-red-200/80 mt-1">Le code <strong>${rawValue}</strong> ne correspond à aucune réservation enregistrée.</p>
+        `;
+    } else if (data.status === 'already_scanned') {
+        resultBox.className = 'mt-6 p-5 rounded-2xl border border-amber-500/60 bg-amber-950/60 text-left';
+        resultBox.innerHTML = `
+            <div class="flex items-center gap-3 text-amber-300 font-bold text-base">
+                <i data-lucide="alert-triangle" class="w-6 h-6 shrink-0"></i>
+                <span>DOUBLON — BILLET DÉJÀ SCANNÉ !</span>
+            </div>
+            <div class="text-xs text-ivoire/90 mt-2 space-y-1">
+                <div><strong>Code :</strong> ${data.code}</div>
+                <div><strong>Titulaire :</strong> ${data.client}</div>
+                <div><strong>Placement :</strong> ${data.categorie} ${data.sieges && data.sieges.length ? `(${data.sieges.join(', ')})` : ''}</div>
+            </div>
+        `;
+    } else {
+        resultBox.className = 'mt-6 p-5 rounded-2xl border border-emerald-500/60 bg-emerald-950/60 text-left';
+        resultBox.innerHTML = `
+            <div class="flex items-center gap-3 text-emerald-300 font-bold text-base">
+                <i data-lucide="check-circle-2" class="w-6 h-6 shrink-0"></i>
+                <span>ENTRÉE VALIDÉE — BIENVENUE !</span>
+            </div>
+            <div class="text-xs text-ivoire mt-2 space-y-1">
+                <div><strong>Billet :</strong> ${data.code} (${data.deja_scannes}/${data.quantite_totale} entrée(s) du dossier validée(s))</div>
+                <div><strong>Spectateur :</strong> ${data.client}</div>
+                <div><strong>Placement :</strong> ${data.categorie} ${data.sieges && data.sieges.length ? `— Fauteuils : ${data.sieges.join(', ')}` : '— Placement libre'}</div>
+            </div>
+        `;
+        await loadAllData(false);
+    }
+
+    input.value = '';
+    input.focus();
+    lucide.createIcons();
+}
+
+function exportReservationsCSV() {
+    if (allReservations.length === 0) return alert('Aucune réservation à exporter.');
+
+    const headers = ['Reference', 'Titulaire', 'Email', 'Date_Seance', 'Categorie', 'Fauteuils', 'Quantite', 'Billets_Scannes', 'Code_Promo', 'Montant_TTC'];
+    const rows = allReservations.map(r => {
+        const dateStr = r.seances ? new Date(r.seances.date_heure).toLocaleString('fr-FR') : '';
+        const catStr = r.seance_categories ? r.seance_categories.nom : '';
+        const siegesStr = (r.sieges && r.sieges.length > 0) ? r.sieges.join(' / ') : 'Placement libre';
+        const scannesCount = Array.isArray(r.billets_scannes) ? r.billets_scannes.length : 0;
+
+        return [
+            r.reference,
+            `"${(r.client_nom || '').replace(/"/g, '""')}"`,
+            r.client_email || '',
+            `"${dateStr}"`,
+            `"${catStr}"`,
+            `"${siegesStr}"`,
+            r.quantite,
+            `${scannesCount}/${r.quantite}`,
+            r.code_promo || '',
+            Number(r.montant_total).toFixed(2)
+        ].join(';');
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Billetterie-Le7emeCiel-OperaVichy-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+}
+
+// =========================================================
+// ESPACE RÉGIE : SÉANCES, COMPLET, BLOCAGE & GUICHET
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
@@ -1329,9 +1410,7 @@ function addCategoryRow(data = { nom: '', zone: 'Orchestre', prix: 50, quota: 10
 
 function computeOpeningIso(sessionDateObj) {
     const rule = document.querySelector('input[name="opening-rule"]:checked').value;
-    if (rule === 'now') {
-        return new Date().toISOString();
-    }
+    if (rule === 'now') return new Date().toISOString();
     if (rule === 'custom') {
         const val = document.getElementById('custom-opening-datetime').value;
         return val ? new Date(val).toISOString() : getDefaultOpeningDate(sessionDateObj).toISOString();
@@ -1451,14 +1530,12 @@ async function submitBulkSeances(e) {
     }
 }
 
-// 1. Basculer Complet / Ouvert en 1 clic
 async function toggleSeanceStatus(seanceId, currentStatut) {
     const newStatut = currentStatut === 'complet' ? 'ouverte' : 'complet';
     await sb.from('seances').update({ statut: newStatut }).eq('id', seanceId);
     await loadAllData(false);
 }
 
-// 2. Modifier la date/heure d'ouverture de billetterie d'une séance
 async function updateSeanceOpening(seanceId, mode) {
     let newIso = null;
     if (mode === 'now') {
@@ -1472,7 +1549,6 @@ async function updateSeanceOpening(seanceId, mode) {
     await loadAllData(false);
 }
 
-// 3. Bloquer ou libérer temporairement des places sur une catégorie
 async function adjustCategoryBlock(catId, currentRestantes, currentBloquees) {
     const action = prompt(
         `Gestion des places sur cette catégorie :\n` +
@@ -1500,7 +1576,6 @@ async function adjustCategoryBlock(catId, currentRestantes, currentBloquees) {
     await loadAllData(false);
 }
 
-// 4. Réservation Régie / Guichet (sans nom ni e-mail obligatoires)
 function openAdminBookingModal(preselectSeanceId = null) {
     if (allSeances.length === 0) return alert('Crée d’abord au moins une séance.');
     const selectS = document.getElementById('admin-book-seance');
@@ -1553,13 +1628,12 @@ async function submitAdminBooking(e) {
 
         closeModal('modal-admin-booking');
         await loadAllData(false);
-        alert(`Places réservées en régie (Réf : ${data.reference}). Tu peux télécharger les billets depuis l'onglet Réservations !`);
+        alert(`Places réservées en régie (Réf : ${data.reference}).`);
     } catch (err) {
         alert('Erreur régie : ' + err.message);
     }
 }
 
-// 5. Enregistrer le Mode Maintenance
 async function saveSiteSettings() {
     const maintenance_mode = document.getElementById('toggle-maintenance-checkbox').checked;
     const maintenance_message = document.getElementById('maintenance-message-input').value.trim();
@@ -1597,11 +1671,11 @@ async function deletePromoCode(id) {
 }
 
 function switchAdminTab(tab) {
-    ['seances', 'reservations', 'promos', 'site'].forEach(t => {
+    ['seances', 'scanner', 'reservations', 'promos', 'site'].forEach(t => {
         document.getElementById(`admin-tab-${t}`).classList.toggle('hidden', t !== tab);
         document.getElementById(`tab-btn-${t}`).className = t === tab
-            ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair'
-            : 'pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire';
+            ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair flex items-center gap-1.5'
+            : 'pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire flex items-center gap-1.5';
     });
 }
 
@@ -1626,11 +1700,9 @@ function renderAdminDashboard() {
     document.getElementById('kpi-restantes').textContent = totalRestantes;
     document.getElementById('kpi-ca').textContent = totalCA.toLocaleString('fr-FR') + ' €';
 
-    // Synchroniser les champs Maintenance
     document.getElementById('toggle-maintenance-checkbox').checked = !!siteSettings.maintenance_mode;
     document.getElementById('maintenance-message-input').value = siteSettings.maintenance_message || '';
 
-    // Liste admin des séances avec contrôle ouverture, complet & blocage places
     const list = document.getElementById('admin-tab-seances');
     if (allSeances.length === 0) {
         list.innerHTML = `<p class="text-sm text-ivoire/60">Aucune séance créée pour le moment.</p>`;
@@ -1671,7 +1743,6 @@ function renderAdminDashboard() {
                         </div>
                     </div>
 
-                    <!-- Réglage ouverture billetterie -->
                     <div class="flex flex-wrap items-center justify-between gap-3 bg-velours/70 px-3.5 py-2.5 rounded-xl border border-or/15 text-xs">
                         <span class="text-ivoire/75">Ouverture des ventes : <strong class="text-orClair">${s.ouverture_billetterie ? new Date(s.ouverture_billetterie).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Immédiate'}</strong></span>
                         <div class="flex flex-wrap items-center gap-2">
@@ -1681,7 +1752,6 @@ function renderAdminDashboard() {
                         </div>
                     </div>
 
-                    <!-- Catégories & Blocage temporaire -->
                     <div class="flex flex-wrap gap-2.5">
                         ${cats.map(c => `
                             <div class="text-xs bg-velours px-3 py-2 rounded-xl border border-or/25 flex items-center gap-2.5">
@@ -1689,7 +1759,7 @@ function renderAdminDashboard() {
                                 <span>${c.nom} (${c.prix}€) :</span>
                                 <strong class="text-orClair">${c.places_restantes}/${c.quota_total}</strong>
                                 ${c.places_bloquees > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">${c.places_bloquees} bloquée(s)</span>` : ''}
-                                <button onclick="adjustCategoryBlock('${c.id}', ${c.places_restantes}, ${c.places_bloquees || 0})" title="Bloquer ou libérer temporairement des places" class="ml-1 px-2 py-0.5 rounded bg-white/10 hover:bg-or/30 text-[10px] text-orClair">
+                                <button onclick="adjustCategoryBlock('${c.id}', ${c.places_restantes}, ${c.places_bloquees || 0})" class="ml-1 px-2 py-0.5 rounded bg-white/10 hover:bg-or/30 text-[10px] text-orClair">
                                     Bloquer/Libérer
                                 </button>
                             </div>
@@ -1700,7 +1770,6 @@ function renderAdminDashboard() {
         }).join('');
     }
 
-    // Tableau des réservations
     const tbody = document.getElementById('admin-reservations-body');
     tbody.innerHTML = allReservations.map(r => {
         const siegesInfo = (r.sieges && r.sieges.length > 0)
@@ -1709,6 +1778,8 @@ function renderAdminDashboard() {
         const promoBadge = r.code_promo
             ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">${r.code_promo}</span>`
             : '';
+        const scannesCount = Array.isArray(r.billets_scannes) ? r.billets_scannes.length : 0;
+
         return `
             <tr class="hover:bg-white/5">
                 <td class="p-4 font-mono text-xs text-or">${r.reference}${promoBadge}</td>
@@ -1721,7 +1792,10 @@ function renderAdminDashboard() {
                     <div>${r.seance_categories ? r.seance_categories.nom : '-'}</div>
                     <div class="mt-0.5">${siegesInfo}</div>
                 </td>
-                <td class="p-4 font-bold">${r.quantite}</td>
+                <td class="p-4 text-xs">
+                    <span class="font-bold text-ivoire">${r.quantite}</span>
+                    <span class="block text-[10px] ${scannesCount === r.quantite ? 'text-emerald-400' : 'text-ivoire/50'}">${scannesCount}/${r.quantite} entré(s)</span>
+                </td>
                 <td class="p-4 font-bold text-emerald-400">${Number(r.montant_total).toFixed(2)} €</td>
                 <td class="p-4">
                     <button onclick="reopenTicketPdf('${r.id}')" class="px-2.5 py-1 rounded-lg bg-or/20 text-orClair border border-or/40 text-xs hover:bg-or/30">
