@@ -105,7 +105,7 @@
     <!-- VUE 1 : BILLETTERIE PUBLIQUE               -->
     <!-- ========================================== -->
     <main id="view-public" class="flex-1 relative z-10">
-        <!-- HERO COMPACT & ÉLÉGANT -->
+        <!-- HERO -->
         <header class="pt-10 pb-12 sm:pt-14 sm:pb-14 px-4 sm:px-6 max-w-5xl mx-auto text-center">
             <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-or/40 bg-veloursClair/80 text-orClair text-[11px] sm:text-xs uppercase tracking-[0.2em] mb-5">
                 <i data-lucide="star" class="w-3.5 h-3.5 text-or fill-or"></i>
@@ -120,7 +120,6 @@
                 « Quand les rideaux d'or s'ouvrent, les rêves prennent leur envol… »
             </p>
 
-            <!-- Bandeau infos intégré -->
             <div class="inline-flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-ivoire/80 bg-veloursClair/80 border border-or/30 rounded-2xl px-5 py-3">
                 <span class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-or"></i> Opéra de Vichy</span>
                 <span class="hidden sm:inline text-or/30">•</span>
@@ -132,9 +131,7 @@
             </div>
         </header>
 
-        <!-- ========================================== -->
-        <!-- SECTION CALENDRIER INTERACTIF DE BILLETTERIE -->
-        <!-- ========================================== -->
+        <!-- SECTION CALENDRIER INTERACTIF -->
         <section id="calendrier" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-6 gap-4 border-b border-or/20 pb-4">
                 <div>
@@ -142,7 +139,6 @@
                     <h2 class="font-titre text-2xl sm:text-3xl text-orClair">Calendrier des Représentations</h2>
                 </div>
 
-                <!-- Sélecteur de vue Calendrier / Agenda Liste -->
                 <div class="flex items-center bg-veloursClair border border-or/30 rounded-xl p-1 self-start sm:self-auto">
                     <button id="btn-layout-calendar" onclick="setDisplayLayout('calendar')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-or text-velours flex items-center gap-1.5 transition">
                         <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
@@ -157,10 +153,7 @@
 
             <!-- VUE A : CALENDRIER MENSUEL + PANNEAU DES SÉANCES DU JOUR -->
             <div id="layout-calendar-view" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                
-                <!-- COLONNE GAUCHE (7 cols) : GRILLE DU CALENDRIER -->
                 <div class="lg:col-span-7 bg-veloursCard/95 art-nouveau-border rounded-3xl p-4 sm:p-6">
-                    <!-- Navigation Mois -->
                     <div class="flex items-center justify-between mb-5">
                         <button onclick="changeCalendarMonth(-1)" class="w-10 h-10 rounded-xl border border-or/35 bg-velours hover:border-or hover:text-or flex items-center justify-center transition" title="Mois précédent">
                             <i data-lucide="chevron-left" class="w-5 h-5"></i>
@@ -174,23 +167,12 @@
                         </button>
                     </div>
 
-                    <!-- En-têtes jours de la semaine -->
                     <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[11px] uppercase tracking-wider text-or/80 font-semibold mb-2">
-                        <div>Lun</div>
-                        <div>Mar</div>
-                        <div>Mer</div>
-                        <div>Jeu</div>
-                        <div>Ven</div>
-                        <div>Sam</div>
-                        <div>Dim</div>
+                        <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
                     </div>
 
-                    <!-- Grille des jours -->
-                    <div id="calendar-days-grid" class="grid grid-cols-7 gap-1.5 sm:gap-2">
-                        <!-- Injecté par JS -->
-                    </div>
+                    <div id="calendar-days-grid" class="grid grid-cols-7 gap-1.5 sm:gap-2"></div>
 
-                    <!-- Légende du calendrier -->
                     <div class="mt-5 pt-4 border-t border-or/15 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ivoire/70">
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-or"></span> Séance(s) disponible(s)</span>
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-400"></span> Complet</span>
@@ -198,15 +180,12 @@
                     </div>
                 </div>
 
-                <!-- COLONNE DROITE (5 cols) : SÉANCES DU JOUR SÉLECTIONNÉ -->
                 <div class="lg:col-span-5 bg-veloursClair/90 art-nouveau-border rounded-3xl p-5 sm:p-7 lg:sticky lg:top-24">
-                    <div id="day-sessions-panel">
-                        <!-- Injecté par JS -->
-                    </div>
+                    <div id="day-sessions-panel"></div>
                 </div>
             </div>
 
-            <!-- VUE B : AGENDA DU MOIS (LISTE CHRONOLOGIQUE COMPACTE) -->
+            <!-- VUE B : AGENDA DU MOIS -->
             <div id="layout-agenda-view" class="hidden space-y-4">
                 <div class="flex items-center justify-between bg-veloursCard/90 art-nouveau-border rounded-2xl p-4">
                     <button onclick="changeCalendarMonth(-1)" class="px-3 py-1.5 rounded-lg border border-or/30 text-xs hover:border-or flex items-center gap-1">
@@ -375,7 +354,7 @@
     </footer>
 
     <!-- ========================================== -->
-    <!-- MODALE 1 : RÉSERVATION & E-BILLET PDF      -->
+    <!-- MODALE 1 : RÉSERVATION & E-BILLETS PDF     -->
     <!-- ========================================== -->
     <div id="modal-booking" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-2xl w-full p-5 sm:p-8 relative my-6">
@@ -383,10 +362,11 @@
                 <i data-lucide="x" class="w-6 h-6"></i>
             </button>
 
+            <!-- ÉTAPE 1 : FORMULAIRE DE RÉSERVATION -->
             <div id="booking-step-form">
                 <span class="text-xs uppercase tracking-[0.2em] text-or">Opéra de Vichy • Salle à l'Italienne</span>
-                <h3 id="modal-seance-title" class="font-titre text-2xl text-orClair mt-1">Séance</h3>
-                <p id="modal-seance-date" class="text-sm text-ivoire/75 mb-5"></p>
+                <h3 class="font-titre text-2xl text-orClair mt-1">Le 7ème Ciel</h3>
+                <p id="modal-seance-date" class="text-sm text-ivoire/80 capitalize mb-5"></p>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
                     <button type="button" id="btn-mode-auto" onclick="setSeatSelectionMode('auto')" class="p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition">
@@ -473,45 +453,23 @@
                 </form>
             </div>
 
-            <!-- ÉTAPE 2 : APERÇU DU E-BILLET COLLECTOR + TÉLÉCHARGEMENT PDF 1 PAGE -->
+            <!-- ÉTAPE 2 : APERÇU DES BILLETS INDIVIDUELS (1 BILLET = 1 QR CODE) -->
             <div id="booking-step-success" class="hidden text-center py-2">
-                <div class="mb-5">
+                <div class="mb-4">
                     <div class="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center mx-auto mb-2.5">
                         <i data-lucide="check" class="w-6 h-6 text-emerald-400"></i>
                     </div>
                     <h3 class="font-titre text-2xl text-orClair">Réservation Confirmée !</h3>
-                    <p class="text-xs text-ivoire/70 mt-1">Téléchargez votre E-Billet PDF officiel (1 page couleur avec QR Code).</p>
+                    <p id="success-subtitle" class="text-xs text-ivoire/75 mt-1">Vos E-Billets individuels sont prêts.</p>
                 </div>
 
-                <div class="bg-gradient-to-br from-[#23060E] via-[#160409] to-[#2B0912] border-2 border-or rounded-2xl overflow-hidden max-w-lg mx-auto text-left shadow-[0_15px_40px_rgba(0,0,0,0.75)]">
-                    <div class="bg-gradient-to-r from-[#B58E22] via-[#E6C767] to-[#B58E22] px-6 py-3 flex items-center justify-between text-velours">
-                        <div>
-                            <span class="font-titre text-base font-black tracking-wider block leading-none">LE 7ÈME CIEL</span>
-                            <span class="text-[10px] uppercase tracking-[0.2em] font-bold opacity-85">Opéra de Vichy • E-Billet Officiel</span>
-                        </div>
-                        <span id="ticket-ref" class="font-mono font-extrabold text-xs bg-velours text-orClair px-3 py-1 rounded-full">7CIEL-XXXXXX</span>
-                    </div>
-
-                    <div class="p-6 flex flex-col sm:flex-row gap-5 items-center justify-between">
-                        <div id="ticket-details" class="text-xs sm:text-sm text-ivoire space-y-2.5 flex-1"></div>
-                        <div class="flex flex-col items-center shrink-0">
-                            <div class="bg-white p-2 rounded-xl border-2 border-or shadow-lg">
-                                <canvas id="ticket-qr-canvas" width="110" height="110"></canvas>
-                            </div>
-                            <span class="text-[9px] uppercase tracking-widest text-orClair/70 mt-1.5">Contrôle d'accès</span>
-                        </div>
-                    </div>
-
-                    <div class="bg-black/40 px-6 py-2.5 border-t border-dashed border-or/40 flex justify-between text-[10px] text-orClair/80 uppercase tracking-wider">
-                        <span>1 Rue du Casino • 03200 Vichy</span>
-                        <span>Portes 45 min avant</span>
-                    </div>
-                </div>
+                <!-- Liste défilable des billets générés (chacun avec son propre QR Code) -->
+                <div id="individual-tickets-preview" class="space-y-3 max-h-[340px] overflow-y-auto pr-1 text-left"></div>
 
                 <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-                    <button onclick="downloadTicketPDF()" class="btn-gold px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg">
+                    <button onclick="downloadTicketPDF()" id="btn-download-pdf" class="btn-gold px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg">
                         <i data-lucide="download" class="w-4 h-4"></i>
-                        Télécharger mon E-Billet PDF
+                        Télécharger mes E-Billets PDF
                     </button>
                     <button onclick="closeModal('modal-booking')" class="px-5 py-3 rounded-xl border border-or/40 text-orClair text-xs uppercase tracking-wider hover:bg-or/10">
                         Fermer
@@ -565,7 +523,8 @@
                     </button>
                 </div>
 
-                <div id="fields-single" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <!-- Séance unique (sans champ titre) -->
+                <div id="fields-single" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-xs text-orClair mb-1">Date</label>
                         <input type="date" id="single-date" class="w-full bg-velours border border-or/40 rounded-xl px-3 py-2 text-sm text-ivoire">
@@ -574,12 +533,9 @@
                         <label class="block text-xs text-orClair mb-1">Heure</label>
                         <input type="time" id="single-time" value="20:30" class="w-full bg-velours border border-or/40 rounded-xl px-3 py-2 text-sm text-ivoire">
                     </div>
-                    <div>
-                        <label class="block text-xs text-orClair mb-1">Intitulé / Mention</label>
-                        <input type="text" id="single-title" value="Représentation Officielle" class="w-full bg-velours border border-or/40 rounded-xl px-3 py-2 text-sm text-ivoire">
-                    </div>
                 </div>
 
+                <!-- Création multiple (sans champ titre) -->
                 <div id="fields-multi" class="hidden space-y-4 bg-velours/60 p-4 rounded-2xl border border-or/20">
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
@@ -607,11 +563,6 @@
                             <label class="cursor-pointer px-3 py-1.5 rounded-lg border border-or/30 bg-velours flex items-center gap-1.5"><input type="checkbox" value="6" checked class="multi-day accent-or"> Sam</label>
                             <label class="cursor-pointer px-3 py-1.5 rounded-lg border border-or/30 bg-velours flex items-center gap-1.5"><input type="checkbox" value="0" checked class="multi-day accent-or"> Dim</label>
                         </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs text-orClair mb-1">Intitulé commun des séances</label>
-                        <input type="text" id="multi-title" value="Représentation Officielle" class="w-full bg-velours border border-or/40 rounded-xl px-3 py-2 text-sm text-ivoire">
                     </div>
                 </div>
 
