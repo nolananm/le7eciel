@@ -26,7 +26,7 @@ let displayLayout = 'calendar';
 let seatSelectionMode = 'auto';
 let selectedSeats = [];
 let activePromo = null;
-let currentIndividualTickets = []; // Tableau de billets unitaires : 1 billet = 1 QR code
+let currentIndividualTickets = [];
 
 function toLocalDateKey(dateObj) {
     const y = dateObj.getFullYear();
@@ -153,7 +153,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// CALENDRIER INTERACTIF & AGENDA DU MOIS (SANS TITRE SÉANCE)
+// CALENDRIER INTERACTIF & AGENDA DU MOIS
 // =========================================================
 function setDisplayLayout(layout) {
     displayLayout = layout;
@@ -622,7 +622,6 @@ async function submitBooking(e) {
             const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
             const unitPrice = Number(data.montant_total) / qty;
 
-            // Construire autant de billets individuels que de places commandées (1 billet = 1 QR code)
             const tickets = [];
             for (let i = 1; i <= qty; i++) {
                 tickets.push({
@@ -633,6 +632,7 @@ async function submitBooking(e) {
                     nom,
                     dateIso: selectedSeance.date_heure,
                     categorieNom: catObj.nom,
+                    categorieCouleur: catObj.couleur,
                     zoneLabel: catObj.zone,
                     siegeLabel: 'Placement libre',
                     prixUnitaire: unitPrice
@@ -692,6 +692,7 @@ async function submitBooking(e) {
                         nom,
                         dateIso: selectedSeance.date_heure,
                         categorieNom: sObj.catObj.nom,
+                        categorieCouleur: sObj.catObj.couleur,
                         zoneLabel: sObj.zoneLabel,
                         siegeLabel: `Fauteuil ${sObj.id}`,
                         prixUnitaire: unitPrice
@@ -747,7 +748,6 @@ function showIndividualTicketsConfirmation(tickets) {
         `;
     }).join('');
 
-    // Générer un QR Code distinct sur chaque canvas
     tickets.forEach((t, idx) => {
         const canvas = document.getElementById(`qr-preview-${idx}`);
         if (canvas) {
@@ -768,235 +768,326 @@ function showIndividualTicketsConfirmation(tickets) {
 }
 
 // =========================================================
-// PDF HAUTE COUTURE OPÉRA DE VICHY (2 BILLETS PAR PAGE A4)
+// MOTEUR E-BILLET LUXE CANVAS HD -> PDF (1 BILLET PAR PAGE)
+// AVEC TOUS LES ACCENTS, APOSTROPHES & POLICES THÉÂTRE
 // =========================================================
-function downloadTicketPDF() {
-    if (!currentIndividualTickets || currentIndividualTickets.length === 0) return;
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const cleanText = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-    // Page 1 : Fond ivoire parchemin léger
-    doc.setFillColor(248, 243, 232);
-    doc.rect(0, 0, 210, 297, 'F');
-
-    currentIndividualTickets.forEach((t, idx) => {
-        // 2 billets par page A4 (position haute y=14, position basse y=148)
-        if (idx > 0 && idx % 2 === 0) {
-            doc.addPage();
-            doc.setFillColor(248, 243, 232);
-            doc.rect(0, 0, 210, 297, 'F');
-        }
-
-        const slotOnPage = idx % 2; // 0 = haut, 1 = bas
-        const x = 12;
-        const y = slotOnPage === 0 ? 14 : 148;
-        const w = 186;
-        const h = 120;
-
-        drawLuxuryOperaTicketOnPdf(doc, t, x, y, w, h, cleanText);
-
-        // Ligne de découpe ciseaux entre les 2 billets de la page
-        if (slotOnPage === 0 && idx + 1 < currentIndividualTickets.length) {
-            doc.setDrawColor(160, 130, 70);
-            doc.setLineWidth(0.3);
-            doc.setLineDashPattern([3, 3], 0);
-            doc.line(12, 141, 198, 141);
-            doc.setLineDashPattern([], 0);
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7);
-            doc.setTextColor(140, 110, 60);
-            doc.text('DECOUPER SELON LE POINTILLE', 105, 139.5, { align: 'center' });
-        }
-    });
-
-    // Pied de page discret sur la dernière page
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(90, 65, 70);
-    doc.text('OPERA DE VICHY - 1 Rue du Casino, 03200 Vichy  |  Chaque billet dispose d un QR Code unique controle a l entree.', 105, 286, { align: 'center' });
-
-    const firstRef = cleanText(currentIndividualTickets[0].dossierRef).replace(/[^a-zA-Z0-9-]/g, '_');
-    doc.save(`E-Billets-Le7emeCiel-${firstRef}.pdf`);
+function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
 }
 
-function drawLuxuryOperaTicketOnPdf(doc, t, x, y, w, h, cleanText) {
-    const stubX = x + 132; // Souche détachable à droite (54 mm de large)
+function renderLuxuryTicketCanvas(t) {
+    const W = 1600;
+    const H = 680;
+    const stubX = 1140; // Souche détachable à droite
 
-    // 1. Fond principal Velours Bordeaux Profond
-    doc.setFillColor(24, 5, 10);
-    doc.roundedRect(x, y, w, h, 4, 4, 'F');
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
 
-    // Fond légèrement plus clair sur la souche droite
-    doc.setFillColor(36, 8, 16);
-    doc.roundedRect(stubX, y, w - 132, h, 4, 4, 'F');
+    // 1. Fond dégradé Velours Bordeaux Profond
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, '#2A0711');
+    bgGrad.addColorStop(0.5, '#150308');
+    bgGrad.addColorStop(1, '#24060E');
+    roundRectPath(ctx, 0, 0, W, H, 28);
+    ctx.fillStyle = bgGrad;
+    ctx.fill();
 
-    // 2. Double encadrement doré Art Nouveau
-    doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(1.1);
-    doc.roundedRect(x, y, w, h, 4, 4, 'S');
-    doc.setLineWidth(0.35);
-    doc.roundedRect(x + 2.5, y + 2.5, w - 5, h - 5, 2.5, 2.5, 'S');
+    // Halo lumineux doré subtil en arrière-plan
+    const glowGrad = ctx.createRadialGradient(420, 120, 20, 420, 120, 620);
+    glowGrad.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
+    glowGrad.addColorStop(1, 'rgba(212, 175, 55, 0)');
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(0, 0, stubX, H);
 
-    // Ornements dorés aux 4 coins intérieurs
-    const corners = [
-        [x + 5, y + 5], [x + w - 5, y + 5],
-        [x + 5, y + h - 5], [x + w - 5, y + h - 5]
-    ];
-    doc.setFillColor(212, 175, 55);
-    corners.forEach(([cx, cy]) => doc.circle(cx, cy, 1.1, 'F'));
+    // 2. Fond plus sombre pour la souche de contrôle à droite
+    ctx.save();
+    roundRectPath(ctx, 0, 0, W, H, 28);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.fillRect(stubX, 0, W - stubX, H);
+    ctx.restore();
 
-    // 3. Ligne pointillée verticale de séparation de souche + encoches semi-circulaires
-    doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(0.5);
-    doc.setLineDashPattern([2, 2], 0);
-    doc.line(stubX, y + 4, stubX, y + h - 4);
-    doc.setLineDashPattern([], 0);
+    // 3. Double cadre doré Art Nouveau
+    const goldGrad = ctx.createLinearGradient(0, 0, W, 0);
+    goldGrad.addColorStop(0, '#B58E22');
+    goldGrad.addColorStop(0.5, '#F6E6B4');
+    goldGrad.addColorStop(1, '#B58E22');
 
-    // Encoches de billet de théâtre en haut et en bas de la ligne de souche
-    doc.setFillColor(248, 243, 232);
-    doc.circle(stubX, y, 3.2, 'F');
-    doc.circle(stubX, y + h, 3.2, 'F');
+    ctx.strokeStyle = goldGrad;
+    ctx.lineWidth = 5;
+    roundRectPath(ctx, 12, 12, W - 24, H - 24, 22);
+    ctx.stroke();
 
-    // 4. Bandeau Supérieur Doré (Partie gauche)
-    doc.setFillColor(212, 175, 55);
-    doc.rect(x + 2.5, y + 7, 127, 18, 'F');
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, 24, 24, W - 48, H - 48, 16);
+    ctx.stroke();
 
-    doc.setTextColor(24, 5, 10);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(16);
-    doc.text('LE 7EME CIEL', x + 8, y + 16.5);
+    // Rosaces dorées aux 4 coins
+    const corners = [[38, 38], [W - 38, 38], [38, H - 38], [W - 38, H - 38]];
+    ctx.fillStyle = '#D4AF37';
+    corners.forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+    });
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text('LA GRANDE COMEDIE MUSICALE  -  OPERA DE VICHY', x + 8, y + 22);
+    // 4. Ligne de découpe verticale de la souche + encoches semi-circulaires
+    ctx.save();
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(stubX, 30);
+    ctx.lineTo(stubX, H - 30);
+    ctx.stroke();
+    ctx.restore();
 
-    // Badge Compteur Billet (ex: BILLET 1 / 6) en haut à droite du bandeau
-    doc.setFillColor(24, 5, 10);
-    doc.roundedRect(x + 98, y + 10, 28, 12, 2, 2, 'F');
-    doc.setTextColor(243, 229, 171);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text(`BILLET ${t.index}/${t.totalCount}`, x + 112, y + 17.5, { align: 'center' });
+    // Encoches haut et bas
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(stubX, 0, 18, 0, Math.PI);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(stubX, H, 18, Math.PI, Math.PI * 2);
+    ctx.fill();
 
-    // 5. Détails du Billet (Colonne Principale Gauche)
-    const leftPad = x + 9;
+    // 5. En-tête Spectacle (Partie Gauche)
+    const leftX = 64;
 
-    // Spectateur
-    doc.setTextColor(212, 175, 55);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.text('TITULAIRE DU BILLET', leftPad, y + 34);
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('OPÉRA DE VICHY  •  SALLE À L’ITALIENNE', leftX, 76);
 
-    doc.setTextColor(250, 246, 238);
-    doc.setFontSize(12);
-    doc.text(cleanText(t.nom).toUpperCase(), leftPad, y + 40);
+    // Badge Billet X / Y
+    ctx.fillStyle = 'rgba(212, 175, 55, 0.18)';
+    ctx.strokeStyle = '#D4AF37';
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, stubX - 210, 48, 170, 38, 19);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F3E5AB';
+    ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`BILLET ${t.index} / ${t.totalCount}`, stubX - 125, 73);
+    ctx.textAlign = 'left';
 
-    // Date & Heure
+    // Grand Titre "LE 7ÈME CIEL"
+    ctx.fillStyle = goldGrad;
+    ctx.font = '900 58px "Cinzel Decorative", Georgia, serif';
+    ctx.fillText('LE 7ÈME CIEL', leftX, 146);
+
+    // Sous-titre italique
+    ctx.fillStyle = '#F3E5AB';
+    ctx.font = 'italic 600 26px "Cormorant Garamond", Georgia, serif';
+    ctx.fillText('La Grande Comédie Musicale — Saison Officielle', leftX, 184);
+
+    // Filet séparateur doré
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(leftX, 208);
+    ctx.lineTo(stubX - 45, 208);
+    ctx.stroke();
+
+    // 6. Informations Spectateur & Date (2 colonnes propres)
     const dateObj = new Date(t.dateIso);
-    const dateFull = dateObj.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const timeFull = dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const dateFormatted = dateObj.toLocaleDateString('fr-FR', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    });
+    const dateCap = dateFormatted.charAt(0).toUpperCase() + dateFormatted.slice(1);
+    const timeFormatted = dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-    doc.setTextColor(212, 175, 55);
-    doc.setFontSize(7);
-    doc.text('DATE & HEURE DE REPRESENTATION', leftPad, y + 50);
+    // Colonne 1 : Titulaire
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('TITULAIRE DU BILLET', leftX, 246);
 
-    doc.setTextColor(250, 246, 238);
-    doc.setFontSize(10.5);
-    doc.text(`${cleanText(dateFull).toUpperCase()} A ${timeFull}`, leftPad, y + 56);
+    ctx.fillStyle = '#FAF6EE';
+    ctx.font = '700 27px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(t.nom, leftX, 282);
 
-    // Encadré Placement / Fauteuil mis en valeur
-    doc.setFillColor(42, 10, 20);
-    doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(leftPad, y + 63, 118, 25, 2.5, 2.5, 'FD');
+    // Colonne 2 : Date & Heure
+    const col2X = 560;
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('REPRÉSENTATION', col2X, 246);
 
-    doc.setTextColor(212, 175, 55);
-    doc.setFontSize(7);
-    doc.text('CATEGORIE & PLACE ATTRIBUEE', leftPad + 4, y + 69.5);
+    ctx.fillStyle = '#FAF6EE';
+    ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(dateCap, col2X, 280);
 
-    doc.setTextColor(243, 229, 171);
-    doc.setFontSize(11.5);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`${cleanText(t.categorieNom).toUpperCase()}  -  ${cleanText(t.siegeLabel).toUpperCase()}`, leftPad + 4, y + 76.5);
+    ctx.fillStyle = '#F3E5AB';
+    ctx.font = '600 21px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Lever de rideau à ${timeFormatted}`, col2X, 310);
 
-    doc.setTextColor(250, 246, 238);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.text(`Zone : ${cleanText(t.zoneLabel)}`, leftPad + 4, y + 83);
+    // 7. Cartouche Placement & Catégorie
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, leftX, 344, stubX - leftX - 45, 138, 18);
+    ctx.fill();
+    ctx.stroke();
 
-    // Pied de la partie gauche
-    doc.setTextColor(212, 175, 55);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text(`TARIF : ${Number(t.prixUnitaire).toFixed(2)} EUR TTC`, leftPad, y + 98);
+    // Pastille couleur de catégorie
+    ctx.fillStyle = t.categorieCouleur || '#D4AF37';
+    ctx.beginPath();
+    ctx.arc(leftX + 34, 396, 12, 0, Math.PI * 2);
+    ctx.fill();
 
-    doc.setTextColor(200, 185, 165);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text('Ouverture des portes 45 min avant le lever de rideau.', leftPad, y + 105);
-    doc.text('Opera de Vichy - 1 Rue du Casino, 03200 Vichy', leftPad, y + 110.5);
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('CATÉGORIE & PLACE ATTRIBUÉE', leftX + 62, 384);
 
-    // 6. SOUCHE DE CONTRÔLE À DROITE (QR CODE UNIQUE + NUMÉRO)
-    const stubCenterX = stubX + (w - 132) / 2;
+    ctx.fillStyle = '#F3E5AB';
+    ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`${t.categorieNom} — ${t.siegeLabel}`, leftX + 62, 422);
 
-    doc.setTextColor(243, 229, 171);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text('CONTROLE ENTREE', stubCenterX, y + 14, { align: 'center' });
+    ctx.fillStyle = 'rgba(250, 246, 238, 0.8)';
+    ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Emplacement : ${t.zoneLabel}`, leftX + 62, 456);
 
-    doc.setFontSize(7);
-    doc.setTextColor(212, 175, 55);
-    doc.text('OPERA DE VICHY', stubCenterX, y + 19.5, { align: 'center' });
+    // 8. Mentions bas de billet gauche
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Tarif payé : ${Number(t.prixUnitaire).toFixed(2).replace('.', ',')} € TTC`, leftX, 535);
 
-    // Générer un QR Code dédié hors-écran pour ce billet précis
-    const offscreenCanvas = document.createElement('canvas');
+    ctx.fillStyle = 'rgba(250, 246, 238, 0.65)';
+    ctx.font = '400 16px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('1 Rue du Casino, 03200 Vichy  •  Ouverture des portes 45 minutes avant le spectacle.', leftX, 576);
+    ctx.fillText('Présentez ce billet (imprimé ou sur smartphone) au contrôle d’accès de l’Opéra.', leftX, 604);
+
+    // 9. SOUCHE DROITE : QR CODE UNIQUE + RÉFÉRENCE
+    const stubCenterX = stubX + (W - stubX) / 2;
+    ctx.textAlign = 'center';
+
+    ctx.fillStyle = '#F3E5AB';
+    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('CONTRÔLE D’ACCÈS', stubCenterX, 78);
+
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('ENTRÉE UNIQUE', stubCenterX, 104);
+
+    // Génération du QR Code individuel HD
+    const qrCanvas = document.createElement('canvas');
     new QRious({
-        element: offscreenCanvas,
+        element: qrCanvas,
         value: `OPERA-VICHY|LE7ECIEL|${t.ticketCode}|${t.nom}|${t.siegeLabel}|${t.dateIso}`,
-        size: 240,
+        size: 320,
         background: '#ffffff',
         foreground: '#160409',
         level: 'H'
     });
 
-    // Cadre blanc + bordure dorée pour le QR code
-    const qrBoxSize = 40;
-    const qrX = stubCenterX - qrBoxSize / 2;
-    const qrY = y + 25;
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(0.7);
-    doc.roundedRect(qrX, qrY, qrBoxSize, qrBoxSize, 2.5, 2.5, 'FD');
-    doc.addImage(offscreenCanvas.toDataURL('image/png'), 'PNG', qrX + 2, qrY + 2, qrBoxSize - 4, qrBoxSize - 4);
+    // Écrin blanc + bordure dorée pour le QR code
+    const qrSize = 250;
+    const qrX = stubCenterX - qrSize / 2;
+    const qrY = 132;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#D4AF37';
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, qrX - 14, qrY - 14, qrSize + 28, qrSize + 28, 18);
+    ctx.fill();
+    ctx.stroke();
 
-    // Numéro unique du billet sous le QR Code
-    doc.setTextColor(250, 246, 238);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(8.5);
-    doc.text(cleanText(t.ticketCode), stubCenterX, y + 73, { align: 'center' });
+    ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
-    // Rappel fauteuil sur la souche
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(212, 175, 55);
-    doc.text(cleanText(t.siegeLabel).toUpperCase(), stubCenterX, y + 81, { align: 'center' });
+    // Numéro de billet sous le QR Code
+    ctx.fillStyle = '#FAF6EE';
+    ctx.font = '700 22px monospace';
+    ctx.fillText(t.ticketCode, stubCenterX, 442);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(243, 229, 171);
-    doc.text(cleanText(t.categorieNom), stubCenterX, y + 86.5, { align: 'center' });
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(t.siegeLabel, stubCenterX, 482);
 
-    // Petit code-barres graphique décoratif en bas de la souche
-    const bars = [2, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 2];
-    let barX = stubCenterX - 18;
-    doc.setFillColor(212, 175, 55);
-    bars.forEach((bw, bIdx) => {
-        if (bIdx % 2 === 0) {
-            doc.rect(barX, y + 96, bw * 0.8, 12, 'F');
-        }
-        barX += bw * 1.1;
+    ctx.fillStyle = 'rgba(243, 229, 171, 0.8)';
+    ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(t.categorieNom, stubCenterX, 512);
+
+    // Code-barres décoratif en bas de la souche
+    const bars = [4, 2, 6, 2, 4, 4, 2, 6, 2, 2, 4, 6, 2, 4, 2, 4, 6, 2, 4];
+    let bx = stubCenterX - 110;
+    ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
+    bars.forEach((bw, i) => {
+        if (i % 2 === 0) ctx.fillRect(bx, 552, bw * 2.2, 54);
+        bx += bw * 3.1;
     });
+
+    return canvas.toDataURL('image/png', 1.0);
+}
+
+async function downloadTicketPDF() {
+    if (!currentIndividualTickets || currentIndividualTickets.length === 0) return;
+
+    const btn = document.getElementById('btn-download-pdf');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Création des billets HD...';
+
+    // Attendre que les polices Google Fonts soient bien prêtes pour le Canvas
+    if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+    }
+
+    const { jsPDF } = window.jspdf;
+    // Format A4 Paysage : 1 grand billet somptueux pleine largeur par page !
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+    currentIndividualTickets.forEach((t, idx) => {
+        if (idx > 0) doc.addPage();
+
+        // Fond blanc pur autour du billet pour une impression nette
+        doc.setFillColor(255, 255, 255);
+        doc.rect(0, 0, 297, 210, 'F');
+
+        // En-tête discret de page
+        doc.setTextColor(120, 95, 65);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.text(`OPÉRA DE VICHY — BILLETTERIE OFFICIELLE « LE 7ÈME CIEL »  |  E-BILLET ${t.index} SUR ${t.totalCount}`, 148.5, 22, { align: 'center' });
+
+        // Rendu Canvas HD du billet (ratio 1600x680 => 267mm x 113.5mm)
+        const ticketImgData = renderLuxuryTicketCanvas(t);
+        doc.addImage(ticketImgData, 'PNG', 15, 34, 267, 113.5);
+
+        // Encadré consignes d'accès sous le billet
+        doc.setDrawColor(212, 175, 55);
+        doc.setLineWidth(0.4);
+        doc.roundedRect(15, 158, 267, 32, 3, 3, 'S');
+
+        doc.setTextColor(40, 12, 20);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.text('CONSIGNES D’ACCÈS — OPÉRA DE VICHY (1 RUE DU CASINO, 03200 VICHY)', 21, 166);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(75, 60, 65);
+        doc.text('• Ce billet est strictement individuel : chaque spectateur doit présenter son propre QR Code à l’entrée de la salle.', 21, 173);
+        doc.text('• Vous pouvez présenter ce document imprimé sur papier A4 ou directement sur l’écran lumineux de votre téléphone.', 21, 179);
+        doc.text('• Fermeture des portes au lever de rideau : par respect pour les artistes et le public, l’accès en salle sera suspendu jusqu’à l’entracte.', 21, 185);
+    });
+
+    const firstRef = currentIndividualTickets[0].dossierRef.replace(/[^a-zA-Z0-9-]/g, '_');
+    doc.save(`E-Billets-Le7emeCiel-${firstRef}.pdf`);
+
+    btn.disabled = false;
+    btn.innerHTML = originalHtml;
+    lucide.createIcons();
 }
 
 // =========================================================
@@ -1053,6 +1144,7 @@ function reopenTicketPdf(resId) {
 
     const unitPrice = Number(r.montant_total) / r.quantite;
     const catNom = r.seance_categories ? r.seance_categories.nom : 'Billet';
+    const catCouleur = r.seance_categories ? r.seance_categories.couleur : '#D4AF37';
     const zoneNom = r.seance_categories ? r.seance_categories.zone : 'Opéra de Vichy';
     const dateIso = r.seances ? r.seances.date_heure : new Date().toISOString();
 
@@ -1067,6 +1159,7 @@ function reopenTicketPdf(resId) {
             nom: r.client_nom,
             dateIso: dateIso,
             categorieNom: catNom,
+            categorieCouleur: catCouleur,
             zoneLabel: zoneNom,
             siegeLabel: seatName,
             prixUnitaire: unitPrice
@@ -1078,7 +1171,7 @@ function reopenTicketPdf(resId) {
 }
 
 // =========================================================
-// ESPACE GESTION (ADMIN) — SANS TITRE DE SÉANCE
+// ESPACE GESTION (ADMIN)
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
