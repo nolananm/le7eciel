@@ -11,13 +11,15 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // État global
 let allSeances = [];
 let allReservations = [];
+let allPromos = [];
 let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
 
-// État du placement
-let seatSelectionMode = 'auto'; // 'auto' ou 'map'
-let selectedSeats = []; // [{ id, zoneLabel, catId, catObj }]
+// État du placement & code promo actif
+let seatSelectionMode = 'auto';
+let selectedSeats = [];
+let activePromo = null;
 
 // =========================================================
 // INITIALISATION & ÉCOUTE DE LA FENÊTRE PLAN DE SALLE
@@ -28,14 +30,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadAllData();
 });
 
-// Réception directe via postMessage depuis plan-salle.html
 window.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'SEATS_SELECTED') {
         applySelectedSeatsFromMap(event.data.seanceId, event.data.seats);
     }
 });
 
-// Secours via localStorage si l'onglet a été ouvert indépendamment
 window.addEventListener('storage', (event) => {
     if (event.key === 'le7eciel_selected_seats' && event.newValue) {
         try {
@@ -67,10 +67,17 @@ async function loadAllData() {
 
         const { data: resas, error: errR } = await sb
             .from('reservations')
-            .select(`*, seances(date_heure, titre_special), seance_categories(nom)`)
+            .select(`*, seances(date_heure, titre_special), seance_categories(nom, zone)`)
             .order('created_at', { ascending: false });
 
         if (!errR) allReservations = resas || [];
+
+        const { data: promos, error: errP } = await sb
+            .from('promo_codes')
+            .select('*')
+            .order('created_at', { ascending: false });
+
+        if (!errP) allPromos = promos || [];
 
         populateMonthFilter();
         renderPublicSeances();
@@ -91,11 +98,11 @@ function switchView(view) {
     const btnAdm = document.getElementById('nav-admin');
 
     if (view === 'public') {
-        btnPub.className = 'px-4 py-2 rounded-full text-sm font-medium bg-or/20 text-orClair border border-or/40 transition';
-        btnAdm.className = 'px-4 py-2 rounded-full text-sm font-medium text-ivoire/70 hover:text-orClair border border-transparent hover:border-or/30 flex items-center gap-2 transition';
+        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium bg-or/20 text-orClair border border-or/40 transition';
+        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/75 hover:text-orClair border border-transparent hover:border-or/30 flex items-center gap-1.5 transition';
     } else {
-        btnAdm.className = 'px-4 py-2 rounded-full text-sm font-medium bg-or/20 text-orClair border border-or/40 flex items-center gap-2 transition';
-        btnPub.className = 'px-4 py-2 rounded-full text-sm font-medium text-ivoire/70 hover:text-orClair border border-transparent hover:border-or/30 transition';
+        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium bg-or/20 text-orClair border border-or/40 flex items-center gap-1.5 transition';
+        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/75 hover:text-orClair border border-transparent hover:border-or/30 transition';
     }
 }
 
@@ -124,7 +131,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// AFFICHAGE PUBLIC (SANS PLACES RESTANTES)
+// AFFICHAGE PUBLIC (CARTES HARMONISÉES)
 // =========================================================
 function populateMonthFilter() {
     const select = document.getElementById('filter-month');
@@ -158,10 +165,10 @@ function renderPublicSeances() {
 
     if (filtered.length === 0) {
         grid.innerHTML = `
-            <div class="col-span-full text-center py-16 bg-veloursClair/40 art-nouveau-border rounded-3xl">
+            <div class="col-span-full text-center py-16 bg-veloursClair/40 art-nouveau-border rounded-3xl px-4">
                 <i data-lucide="calendar-x" class="w-10 h-10 text-or/60 mx-auto mb-3"></i>
                 <p class="font-theatre text-2xl text-orClair">Aucune représentation programmée sur cette période</p>
-                <p class="text-xs text-ivoire/60 mt-1">Rendez-vous dans l'Espace Gestion pour ouvrir la billetterie.</p>
+                <p class="text-xs text-ivoire/60 mt-1">Rendez-vous dans l'Espace Gestion pour ouvrir de nouvelles dates.</p>
             </div>
         `;
         lucide.createIcons();
@@ -179,61 +186,64 @@ function renderPublicSeances() {
         const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
 
         return `
-            <div class="bg-veloursClair/85 art-nouveau-border rounded-3xl p-6 flex flex-col justify-between hover:border-or/70 transition group">
+            <article class="bg-veloursCard/90 art-nouveau-border rounded-3xl p-6 flex flex-col justify-between h-full hover:border-or/70 transition">
                 <div>
                     <div class="flex items-center justify-between gap-2 mb-3">
-                        <span class="text-xs uppercase tracking-widest text-or font-semibold">${s.titre_special}</span>
+                        <span class="text-[11px] uppercase tracking-widest text-or font-semibold truncate">${s.titre_special}</span>
                         ${isSoldOut
-                            ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`
-                            : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-or/15 text-orClair border border-or/30">Ouvert</span>`
+                            ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40 shrink-0">COMPLET</span>`
+                            : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-or/15 text-orClair border border-or/30 shrink-0">Ouvert</span>`
                         }
                     </div>
 
-                    <h3 class="font-theatre text-2xl font-bold text-ivoire capitalize">${dateStr}</h3>
-                    <div class="flex items-center gap-2 text-orClair text-sm mt-1 mb-5">
-                        <i data-lucide="clock" class="w-4 h-4 text-or"></i>
+                    <h3 class="font-theatre text-2xl font-bold text-ivoire capitalize leading-snug">${dateStr}</h3>
+                    <div class="flex items-center gap-2 text-orClair text-sm mt-1.5 mb-5">
+                        <i data-lucide="clock" class="w-4 h-4 text-or shrink-0"></i>
                         <span>Lever de rideau à <strong>${timeStr}</strong></span>
                     </div>
 
-                    <div class="space-y-1.5 border-t border-or/15 pt-4 mb-6">
+                    <div class="space-y-2 border-t border-or/15 pt-4 mb-6">
                         ${cats.map(c => `
-                            <div class="flex items-center justify-between text-xs">
-                                <span class="flex items-center gap-2 text-ivoire/85">
-                                    <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${c.couleur}"></span>
-                                    ${c.nom} <span class="text-ivoire/45">(${c.zone})</span>
+                            <div class="flex items-center justify-between gap-2 text-xs">
+                                <span class="flex items-center gap-2 text-ivoire/85 truncate">
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.couleur}"></span>
+                                    <span class="truncate">${c.nom}</span>
                                 </span>
-                                <span class="font-semibold text-orClair">${Number(c.prix).toFixed(0)} €</span>
+                                <span class="font-semibold text-orClair shrink-0">${Number(c.prix).toFixed(0)} €</span>
                             </div>
                         `).join('')}
                     </div>
                 </div>
 
-                <div class="pt-3 border-t border-or/15 flex items-center justify-between">
+                <div class="pt-4 border-t border-or/15 flex items-center justify-between gap-3 mt-auto">
                     <div>
                         <span class="text-[11px] text-ivoire/55 block">À partir de</span>
-                        <span class="text-lg font-bold text-or">${minPrix} €</span>
+                        <span class="text-xl font-bold text-or">${minPrix} €</span>
                     </div>
                     <button 
                         onclick="openBookingModal('${s.id}')" 
                         ${isSoldOut ? 'disabled' : ''}
-                        class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider">
+                        class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shrink-0">
                         ${isSoldOut ? 'Complet' : 'Réserver'}
                     </button>
                 </div>
-            </div>
+            </article>
         `;
     }).join('');
     lucide.createIcons();
 }
 
 // =========================================================
-// MODALE RÉSERVATION & OUVERTURE FENÊTRE PLAN DE SALLE
+// MODALE RÉSERVATION, CODES PROMO & E-BILLET QR CODE
 // =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
     if (!selectedSeance) return;
 
     selectedSeats = [];
+    activePromo = null;
+    document.getElementById('book-promo-input').value = '';
+    document.getElementById('promo-feedback').classList.add('hidden');
     document.getElementById('booking-step-form').classList.remove('hidden');
     document.getElementById('booking-step-success').classList.add('hidden');
 
@@ -250,17 +260,17 @@ function openBookingModal(seanceId) {
         const disabled = c.places_restantes <= 0;
         return `
             <label class="flex items-center justify-between p-3.5 rounded-xl border ${disabled ? 'border-white/10 opacity-45 cursor-not-allowed' : 'border-or/30 bg-velours/70 hover:border-or cursor-pointer'} transition">
-                <div class="flex items-center gap-3">
-                    <input type="radio" name="book-cat" value="${c.id}" data-prix="${c.prix}" data-max="${c.places_restantes}" ${disabled ? 'disabled' : (idx === 0 ? 'checked' : '')} onchange="updateBookingTotal()" class="accent-or w-4 h-4">
-                    <div>
+                <div class="flex items-center gap-3 min-w-0">
+                    <input type="radio" name="book-cat" value="${c.id}" data-prix="${c.prix}" data-max="${c.places_restantes}" ${disabled ? 'disabled' : (idx === 0 ? 'checked' : '')} onchange="updateBookingTotal()" class="accent-or w-4 h-4 shrink-0">
+                    <div class="truncate">
                         <span class="font-semibold text-sm text-ivoire flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full" style="background:${c.couleur}"></span>
-                            ${c.nom}
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.couleur}"></span>
+                            <span class="truncate">${c.nom}</span>
                         </span>
-                        <span class="text-xs text-ivoire/60">${c.zone} ${disabled ? '• Complet' : ''}</span>
+                        <span class="text-xs text-ivoire/60 block truncate">${c.zone} ${disabled ? '• Complet' : ''}</span>
                     </div>
                 </div>
-                <span class="font-bold text-or text-base">${Number(c.prix).toFixed(2)} €</span>
+                <span class="font-bold text-or text-base shrink-0 ml-2">${Number(c.prix).toFixed(2)} €</span>
             </label>
         `;
     }).join('');
@@ -277,7 +287,6 @@ function openExternalSeatMap() {
     if (!selectedSeance) return;
     setSeatSelectionMode('map');
 
-    // Sauvegarder la sélection actuelle pour que la fenêtre du plan puisse la pré-cocher
     localStorage.setItem('le7eciel_current_draft', JSON.stringify({
         seanceId: selectedSeance.id,
         seats: selectedSeats
@@ -295,10 +304,7 @@ function openExternalSeatMap() {
         `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
     );
 
-    if (!popup) {
-        // Si le navigateur bloque les popups, ouvrir dans un nouvel onglet classique
-        window.open(url, '_blank');
-    }
+    if (!popup) window.open(url, '_blank');
 }
 
 function setSeatSelectionMode(mode) {
@@ -326,7 +332,7 @@ function setSeatSelectionMode(mode) {
 function updateSelectedSeatsUI() {
     const display = document.getElementById('selected-seats-display');
     if (selectedSeats.length === 0) {
-        display.innerHTML = `<span class="text-ivoire/60 italic">Aucun fauteuil validé pour l'instant. Cliquez sur « Modifier sur le plan » pour choisir vos places.</span>`;
+        display.innerHTML = `<span class="text-ivoire/60 italic text-xs">Aucun fauteuil validé pour l'instant. Cliquez sur « Modifier sur le plan » pour choisir vos places.</span>`;
     } else {
         display.innerHTML = `<div class="flex flex-wrap gap-1.5 mt-1">` + selectedSeats
             .map(s => `<span class="inline-flex items-center gap-1.5 bg-or/20 border border-or/50 text-orClair px-2.5 py-1 rounded-lg text-xs font-semibold">
@@ -338,9 +344,39 @@ function updateSelectedSeatsUI() {
     lucide.createIcons();
 }
 
+function applyPromoCodePreview() {
+    const codeInput = document.getElementById('book-promo-input').value.trim().toUpperCase();
+    const feedback = document.getElementById('promo-feedback');
+
+    if (!codeInput) {
+        activePromo = null;
+        feedback.classList.add('hidden');
+        updateBookingTotal();
+        return;
+    }
+
+    const found = allPromos.find(p => p.code.toUpperCase() === codeInput && p.actif && p.utilisations_actuelles < p.utilisations_max);
+    feedback.classList.remove('hidden');
+
+    if (!found) {
+        activePromo = null;
+        feedback.className = 'text-xs mt-1.5 text-red-400';
+        feedback.textContent = 'Code promo invalide ou expiré.';
+    } else {
+        activePromo = found;
+        const label = found.type_remise === 'pourcentage' ? `-${found.valeur}%` : `-${found.valeur} €`;
+        feedback.className = 'text-xs mt-1.5 text-emerald-400 font-semibold';
+        feedback.textContent = `Code ${found.code} appliqué (${label} sur votre commande) !`;
+    }
+    updateBookingTotal();
+}
+
 function updateBookingTotal() {
     const totalEl = document.getElementById('book-total-price');
     const badgeEl = document.getElementById('supplement-badge');
+    const discountTag = document.getElementById('book-discount-tag');
+
+    let subTotal = 0;
 
     if (seatSelectionMode === 'auto') {
         badgeEl.classList.add('hidden');
@@ -348,30 +384,44 @@ function updateBookingTotal() {
         const qtyInput = document.getElementById('book-qty');
         if (!selectedRadio) {
             totalEl.textContent = '0,00 €';
+            discountTag.classList.add('hidden');
             return;
         }
         const prix = parseFloat(selectedRadio.dataset.prix);
         const max = parseInt(selectedRadio.dataset.max, 10);
         if (parseInt(qtyInput.value, 10) > max) qtyInput.value = max;
-
-        const total = prix * (parseInt(qtyInput.value, 10) || 1);
-        totalEl.textContent = total.toFixed(2).replace('.', ',') + ' €';
+        subTotal = prix * (parseInt(qtyInput.value, 10) || 1);
     } else {
         if (selectedSeats.length === 0) {
             badgeEl.classList.add('hidden');
+            discountTag.classList.add('hidden');
             totalEl.textContent = '0,00 €';
             return;
         }
         badgeEl.classList.remove('hidden');
-        const total = selectedSeats.reduce((sum, s) => sum + Number(s.catObj.prix) + SEAT_CHOICE_FEE, 0);
-        totalEl.textContent = total.toFixed(2).replace('.', ',') + ' €';
+        subTotal = selectedSeats.reduce((sum, s) => sum + Number(s.catObj.prix) + SEAT_CHOICE_FEE, 0);
     }
+
+    let discount = 0;
+    if (activePromo && subTotal > 0) {
+        discount = activePromo.type_remise === 'pourcentage'
+            ? (subTotal * Number(activePromo.valeur) / 100)
+            : Math.min(subTotal, Number(activePromo.valeur));
+        discountTag.classList.remove('hidden');
+        discountTag.textContent = `(Remise -${discount.toFixed(2).replace('.', ',')} €)`;
+    } else {
+        discountTag.classList.add('hidden');
+    }
+
+    const finalTotal = Math.max(0, subTotal - discount);
+    totalEl.textContent = finalTotal.toFixed(2).replace('.', ',') + ' €';
 }
 
 async function submitBooking(e) {
     e.preventDefault();
     const nom = document.getElementById('book-name').value.trim();
     const email = document.getElementById('book-email').value.trim();
+    const promoCodeStr = activePromo ? activePromo.code : null;
     const btn = document.getElementById('btn-submit-booking');
 
     if (seatSelectionMode === 'auto') {
@@ -379,7 +429,7 @@ async function submitBooking(e) {
         if (!selectedRadio) return alert('Veuillez choisir une catégorie.');
 
         btn.disabled = true;
-        btn.textContent = 'Réservation en cours...';
+        btn.textContent = 'Émission du E-Billet...';
 
         const catId = selectedRadio.value;
         const qty = parseInt(document.getElementById('book-qty').value, 10);
@@ -392,7 +442,8 @@ async function submitBooking(e) {
                 p_client_email: email,
                 p_quantite: qty,
                 p_sieges: [],
-                p_supplement_unitaire: 0
+                p_supplement_unitaire: 0,
+                p_code_promo: promoCodeStr
             });
 
             if (error) throw error;
@@ -401,6 +452,7 @@ async function submitBooking(e) {
             showBookingConfirmation(
                 [data.reference],
                 nom,
+                selectedSeance.date_heure,
                 `${catObj.nom} (${catObj.zone}) — Placement libre`,
                 qty,
                 data.montant_total
@@ -418,7 +470,7 @@ async function submitBooking(e) {
         }
 
         btn.disabled = true;
-        btn.textContent = 'Réservation des fauteuils...';
+        btn.textContent = 'Émission des E-Billets...';
 
         try {
             const byCat = {};
@@ -429,6 +481,7 @@ async function submitBooking(e) {
 
             const refs = [];
             let grandTotal = 0;
+            let promoUsed = false;
 
             for (const [catId, seatIds] of Object.entries(byCat)) {
                 const { data, error } = await sb.rpc('reserver_billets', {
@@ -438,18 +491,21 @@ async function submitBooking(e) {
                     p_client_email: email,
                     p_quantite: seatIds.length,
                     p_sieges: seatIds,
-                    p_supplement_unitaire: SEAT_CHOICE_FEE
+                    p_supplement_unitaire: SEAT_CHOICE_FEE,
+                    p_code_promo: !promoUsed ? promoCodeStr : null
                 });
                 if (error) throw error;
+                if (promoCodeStr) promoUsed = true;
                 refs.push(data.reference);
                 grandTotal += Number(data.montant_total);
             }
 
-            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.zoneLabel} - ${s.catObj.nom})`).join(', ');
+            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.zoneLabel})`).join(', ');
             showBookingConfirmation(
                 refs,
                 nom,
-                `Fauteuils numérotés : <strong>${seatsSummary}</strong>`,
+                selectedSeance.date_heure,
+                `Fauteuils : <strong>${seatsSummary}</strong>`,
                 selectedSeats.length,
                 grandTotal
             );
@@ -463,20 +519,99 @@ async function submitBooking(e) {
     }
 }
 
-function showBookingConfirmation(refs, nom, placementHtml, qty, total) {
-    document.getElementById('ticket-ref').textContent = refs.join(' / ');
+function showBookingConfirmation(refs, nom, dateIso, placementHtml, qty, total) {
+    const mainRef = refs.join(' / ');
+    document.getElementById('ticket-ref').textContent = mainRef;
     document.getElementById('ticket-details').innerHTML = `
-        <div><strong>Titulaire :</strong> ${nom}</div>
-        <div><strong>Date :</strong> ${new Date(selectedSeance.date_heure).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
-        <div><strong>Placement :</strong> ${placementHtml}</div>
-        <div><strong>Quantité :</strong> ${qty} billet(s) — <strong>${Number(total).toFixed(2)} €</strong></div>
+        <div><span class="text-ivoire/55 text-xs block">Spectateur</span><strong>${nom}</strong></div>
+        <div><span class="text-ivoire/55 text-xs block">Représentation</span><strong class="capitalize">${new Date(dateIso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></div>
+        <div><span class="text-ivoire/55 text-xs block">Placement</span>${placementHtml}</div>
+        <div><span class="text-ivoire/55 text-xs block">Validité & Montant</span><strong>${qty} billet(s)</strong> — <span class="text-or font-bold">${Number(total).toFixed(2)} €</span></div>
     `;
+
+    // Générer le QR Code de contrôle d'accès
+    const qrContainer = document.getElementById('ticket-qrcode');
+    qrContainer.innerHTML = '';
+    new QRCode(qrContainer, {
+        text: `OPERA-VICHY|LE7ECIEL|${mainRef}|${nom}|QTE:${qty}`,
+        width: 105,
+        height: 105,
+        colorDark: '#160409',
+        colorLight: '#ffffff'
+    });
+
     document.getElementById('booking-step-form').classList.add('hidden');
     document.getElementById('booking-step-success').classList.remove('hidden');
+    lucide.createIcons();
 }
 
 // =========================================================
-// ESPACE GESTION (ADMIN)
+// ESPACE SPECTATEUR : RETROUVER MES BILLETS
+// =========================================================
+function openMyTicketsModal() {
+    document.getElementById('search-ticket-query').value = '';
+    document.getElementById('mytickets-results').innerHTML = '';
+    document.getElementById('modal-mytickets').classList.remove('hidden');
+}
+
+function searchMyTickets(e) {
+    e.preventDefault();
+    const q = document.getElementById('search-ticket-query').value.trim().toLowerCase();
+    const resultsEl = document.getElementById('mytickets-results');
+
+    const matches = allReservations.filter(r =>
+        r.reference.toLowerCase() === q || r.client_email.toLowerCase() === q
+    );
+
+    if (matches.length === 0) {
+        resultsEl.innerHTML = `<p class="text-sm text-red-300 text-center py-4">Aucune réservation trouvée pour cette référence ou cet e-mail.</p>`;
+        return;
+    }
+
+    resultsEl.innerHTML = matches.map(r => {
+        const siegesStr = (r.sieges && r.sieges.length > 0)
+            ? `Fauteuils : <strong>${r.sieges.join(', ')}</strong>`
+            : `${r.seance_categories ? r.seance_categories.nom : ''} — Placement libre`;
+        const dateStr = r.seances ? r.seances.date_heure : new Date().toISOString();
+
+        return `
+            <div class="bg-velours border border-or/35 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-xs space-y-1">
+                    <span class="font-mono font-bold text-or">${r.reference}</span>
+                    <div class="font-bold text-sm text-ivoire">${r.client_nom} (${r.quantite} billet(s))</div>
+                    <div class="text-ivoire/70 capitalize">${new Date(dateStr).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
+                    <div class="text-orClair">${siegesStr}</div>
+                </div>
+                <button onclick="reopenTicketPdf('${r.id}')" class="btn-gold px-4 py-2 rounded-xl font-bold text-xs shrink-0">
+                    Afficher E-Billet
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+function reopenTicketPdf(resId) {
+    const r = allReservations.find(item => item.id === resId);
+    if (!r) return;
+    closeModal('modal-mytickets');
+
+    const placementHtml = (r.sieges && r.sieges.length > 0)
+        ? `Fauteuils : <strong>${r.sieges.join(', ')}</strong>`
+        : `${r.seance_categories ? r.seance_categories.nom : ''} — Placement libre`;
+
+    showBookingConfirmation(
+        [r.reference],
+        r.client_nom,
+        r.seances ? r.seances.date_heure : new Date().toISOString(),
+        placementHtml,
+        r.quantite,
+        r.montant_total
+    );
+    document.getElementById('modal-booking').classList.remove('hidden');
+}
+
+// =========================================================
+// ESPACE GESTION (ADMIN) : SÉANCES & CODES PROMO
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
@@ -635,16 +770,34 @@ async function submitBulkSeances(e) {
     }
 }
 
-function switchAdminTab(tab) {
-    document.getElementById('admin-tab-seances').classList.toggle('hidden', tab !== 'seances');
-    document.getElementById('admin-tab-reservations').classList.toggle('hidden', tab !== 'reservations');
+async function createPromoCode(e) {
+    e.preventDefault();
+    const code = document.getElementById('promo-new-code').value.trim().toUpperCase();
+    const type_remise = document.getElementById('promo-new-type').value;
+    const valeur = parseFloat(document.getElementById('promo-new-val').value);
+    const utilisations_max = parseInt(document.getElementById('promo-new-max').value, 10);
 
-    document.getElementById('tab-btn-seances').className = tab === 'seances'
-        ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair'
-        : 'pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire';
-    document.getElementById('tab-btn-reservations').className = tab === 'reservations'
-        ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair'
-        : 'pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire';
+    const { error } = await sb.from('promo_codes').insert([{
+        code, type_remise, valeur, utilisations_max
+    }]);
+
+    if (error) return alert('Erreur : ' + error.message);
+    e.target.reset();
+    await loadAllData();
+}
+
+async function deletePromoCode(id) {
+    await sb.from('promo_codes').delete().eq('id', id);
+    await loadAllData();
+}
+
+function switchAdminTab(tab) {
+    ['seances', 'reservations', 'promos'].forEach(t => {
+        document.getElementById(`admin-tab-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-btn-${t}`).className = t === tab
+            ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair'
+            : 'pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire';
+    });
 }
 
 function renderAdminDashboard() {
@@ -668,6 +821,7 @@ function renderAdminDashboard() {
     document.getElementById('kpi-restantes').textContent = totalRestantes;
     document.getElementById('kpi-ca').textContent = totalCA.toLocaleString('fr-FR') + ' €';
 
+    // Séances
     const list = document.getElementById('admin-tab-seances');
     if (allSeances.length === 0) {
         list.innerHTML = `<p class="text-sm text-ivoire/60">Aucune séance créée pour le moment.</p>`;
@@ -678,11 +832,11 @@ function renderAdminDashboard() {
             return `
                 <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                             <span class="font-bold text-ivoire capitalize">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
                             <span class="text-xs px-2 py-0.5 rounded bg-or/20 text-orClair">${s.titre_special}</span>
                         </div>
-                        <div class="flex flex-wrap gap-3 mt-2.5">
+                        <div class="flex flex-wrap gap-2.5 mt-2.5">
                             ${cats.map(c => `
                                 <div class="text-xs bg-velours px-3 py-1.5 rounded-lg border border-or/20 flex items-center gap-2">
                                     <span class="w-2 h-2 rounded-full" style="background:${c.couleur}"></span>
@@ -702,14 +856,18 @@ function renderAdminDashboard() {
         }).join('');
     }
 
+    // Réservations
     const tbody = document.getElementById('admin-reservations-body');
     tbody.innerHTML = allReservations.map(r => {
         const siegesInfo = (r.sieges && r.sieges.length > 0)
             ? `<span class="text-or font-semibold">[${r.sieges.join(', ')}]</span>`
             : `<span class="text-ivoire/45 italic">Placement libre</span>`;
+        const promoBadge = r.code_promo
+            ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">${r.code_promo}</span>`
+            : '';
         return `
             <tr class="hover:bg-white/5">
-                <td class="p-4 font-mono text-xs text-or">${r.reference}</td>
+                <td class="p-4 font-mono text-xs text-or">${r.reference}${promoBadge}</td>
                 <td class="p-4">
                     <div class="font-semibold text-ivoire">${r.client_nom}</div>
                     <div class="text-xs text-ivoire/55">${r.client_email}</div>
@@ -724,6 +882,21 @@ function renderAdminDashboard() {
             </tr>
         `;
     }).join('');
+
+    // Codes promo
+    const promosList = document.getElementById('admin-promos-list');
+    promosList.innerHTML = allPromos.map(p => `
+        <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-4 flex items-center justify-between">
+            <div>
+                <span class="font-mono font-bold text-base text-or">${p.code}</span>
+                <span class="block text-xs text-ivoire/80 mt-0.5">Remise : <strong>${p.type_remise === 'pourcentage' ? `-${p.valeur}%` : `-${p.valeur} €`}</strong></span>
+                <span class="block text-[11px] text-ivoire/50 mt-0.5">Utilisé ${p.utilisations_actuelles} / ${p.utilisations_max} fois</span>
+            </div>
+            <button onclick="deletePromoCode('${p.id}')" class="text-red-400 hover:text-red-300 p-2">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+        </div>
+    `).join('');
 
     lucide.createIcons();
 }
