@@ -3,7 +3,8 @@
 // =========================================================
 const SUPABASE_URL = 'https://tsvszkwrvempllfgbqpp.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_KnvrnprKiIvtoQmMJI9r5Q_dEAbOnZ-';
-const ADMIN_PIN = '2026'; // Code d'accès rapide à la partie gestion
+const ADMIN_PIN = '2026';
+const SEAT_CHOICE_FEE = 3.00; // Supplément +3€ pour choisir sa place sur le plan
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -13,6 +14,42 @@ let allReservations = [];
 let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
+
+// État du plan de salle
+let seatSelectionMode = 'auto'; // 'auto' ou 'map'
+let selectedSeats = []; // Liste d'objets { id, catIndex, catObj }
+
+// Architecture du plan de l'Opéra de Vichy (par rangée et zone)
+// catIndex : 0 = Carré Or, 1 = Catégorie 1, 2 = Catégorie 2, 3 = Catégorie 3
+const OPERA_LAYOUT = [
+    {
+        section: 'ORCHESTRE',
+        rows: [
+            { label: 'A', seats: 12, catIndex: 0 },
+            { label: 'B', seats: 14, catIndex: 0 },
+            { label: 'C', seats: 14, catIndex: 0 },
+            { label: 'D', seats: 16, catIndex: 1 },
+            { label: 'E', seats: 16, catIndex: 1 },
+            { label: 'F', seats: 16, catIndex: 1 }
+        ]
+    },
+    {
+        section: '1ER BALCON',
+        rows: [
+            { label: '1B-A', seats: 14, catIndex: 0 },
+            { label: '1B-B', seats: 16, catIndex: 1 },
+            { label: '1B-C', seats: 16, catIndex: 2 }
+        ]
+    },
+    {
+        section: '2E BALCON',
+        rows: [
+            { label: '2B-A', seats: 16, catIndex: 2 },
+            { label: '2B-B', seats: 16, catIndex: 3 },
+            { label: '2B-C', seats: 14, catIndex: 3 }
+        ]
+    }
+];
 
 // =========================================================
 // INITIALISATION
@@ -25,7 +62,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 async function loadAllData() {
     try {
-        // Charger séances + catégories liées
         const { data: seances, error: errS } = await sb
             .from('seances')
             .select(`*, seance_categories(*)`)
@@ -34,7 +70,6 @@ async function loadAllData() {
         if (errS) throw errS;
         allSeances = seances || [];
 
-        // Charger réservations
         const { data: resas, error: errR } = await sb
             .from('reservations')
             .select(`*, seances(date_heure, titre_special), seance_categories(nom)`)
@@ -100,7 +135,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// AFFICHAGE PUBLIC & RÉSERVATION
+// AFFICHAGE PUBLIC (SANS PLACES RESTANTES)
 // =========================================================
 function populateMonthFilter() {
     const select = document.getElementById('filter-month');
@@ -161,7 +196,7 @@ function renderPublicSeances() {
                         <span class="text-xs uppercase tracking-widest text-or font-semibold">${s.titre_special}</span>
                         ${isSoldOut
                             ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`
-                            : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${totalRestantes} places</span>`
+                            : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-or/15 text-orClair border border-or/30">Ouvert</span>`
                         }
                     </div>
 
@@ -202,10 +237,14 @@ function renderPublicSeances() {
     lucide.createIcons();
 }
 
+// =========================================================
+// MODALE RÉSERVATION & PLAN DE SALLE INTERACTIF
+// =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
     if (!selectedSeance) return;
 
+    selectedSeats = [];
     document.getElementById('booking-step-form').classList.remove('hidden');
     document.getElementById('booking-step-success').classList.add('hidden');
 
@@ -218,6 +257,7 @@ function openBookingModal(seanceId) {
     const cats = (selectedSeance.seance_categories || []).sort((a, b) => b.prix - a.prix);
     const container = document.getElementById('booking-categories-list');
 
+    // Liste des catégories (sans afficher le nombre de places restantes)
     container.innerHTML = cats.map((c, idx) => {
         const disabled = c.places_restantes <= 0;
         return `
@@ -229,7 +269,7 @@ function openBookingModal(seanceId) {
                             <span class="w-2.5 h-2.5 rounded-full" style="background:${c.couleur}"></span>
                             ${c.nom}
                         </span>
-                        <span class="text-xs text-ivoire/60">${c.zone} • ${c.places_restantes} place(s) restante(s)</span>
+                        <span class="text-xs text-ivoire/60">${c.zone} ${disabled ? '• Complet' : ''}</span>
                     </div>
                 </div>
                 <span class="font-bold text-or text-base">${Number(c.prix).toFixed(2)} €</span>
@@ -237,78 +277,298 @@ function openBookingModal(seanceId) {
         `;
     }).join('');
 
-    // Sélectionner automatiquement la 1ère catégorie disponible
     const firstAvailable = container.querySelector('input[type="radio"]:not(:disabled)');
     if (firstAvailable) firstAvailable.checked = true;
 
-    updateBookingTotal();
+    // Générer le plan de salle pour cette séance
+    buildInteractiveSeatMap(cats);
+
+    // Par défaut : Placement automatique
+    setSeatSelectionMode('auto');
     document.getElementById('modal-booking').classList.remove('hidden');
+    lucide.createIcons();
+}
+
+function setSeatSelectionMode(mode) {
+    seatSelectionMode = mode;
+    const btnAuto = document.getElementById('btn-mode-auto');
+    const btnMap = document.getElementById('btn-mode-map');
+    const zoneAuto = document.getElementById('zone-auto-mode');
+    const zoneMap = document.getElementById('zone-map-mode');
+
+    if (mode === 'auto') {
+        btnAuto.className = 'p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition';
+        btnMap.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/50 hover:border-or/70 text-left transition';
+        zoneAuto.classList.remove('hidden');
+        zoneMap.classList.add('hidden');
+    } else {
+        btnMap.className = 'p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition';
+        btnAuto.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/50 hover:border-or/70 text-left transition';
+        zoneMap.classList.remove('hidden');
+        zoneAuto.classList.add('hidden');
+    }
+    updateBookingTotal();
+}
+
+function buildInteractiveSeatMap(cats) {
+    // 1. Légende
+    const legend = document.getElementById('map-legend');
+    legend.innerHTML = cats.map(c => `
+        <span class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-sm inline-block" style="background:${c.couleur}"></span>
+            <span class="text-ivoire font-medium">${c.nom}</span>
+            <span class="text-orClair">(${Number(c.prix).toFixed(0)}€)</span>
+        </span>
+    `).join('') + `
+        <span class="flex items-center gap-1.5 ml-2 pl-2 border-l border-or/20">
+            <span class="w-3 h-3 rounded-sm inline-block bg-white/15 border border-white/20"></span>
+            <span class="text-ivoire/50">Occupé</span>
+        </span>
+    `;
+
+    // 2. Récupérer tous les fauteuils déjà réservés pour cette séance
+    const occupiedSeats = new Set();
+    allReservations
+        .filter(r => r.seance_id === selectedSeance.id && Array.isArray(r.sieges))
+        .forEach(r => r.sieges.forEach(s => occupiedSeats.add(s)));
+
+    // 3. Construire les rangées de fauteuils
+    const chart = document.getElementById('opera-seating-chart');
+    chart.innerHTML = OPERA_LAYOUT.map(block => {
+        const rowsHtml = block.rows.map(row => {
+            // Associer la catégorie (ou la dernière disponible si moins de 4 catégories créées)
+            const catObj = cats[Math.min(row.catIndex, cats.length - 1)];
+            const isCatSoldOut = !catObj || catObj.places_restantes <= 0;
+
+            let seatsHtml = '';
+            for (let i = 1; i <= row.seats; i++) {
+                // Allée centrale au milieu de chaque rangée
+                if (i === Math.floor(row.seats / 2) + 1) {
+                    seatsHtml += `<div class="w-4"></div>`;
+                }
+                const seatId = `${row.label}${i}`;
+                const isTaken = occupiedSeats.has(seatId) || isCatSoldOut;
+
+                if (isTaken) {
+                    seatsHtml += `
+                        <button type="button" disabled title="${seatId} — Indisponible"
+                            class="seat-btn w-6 h-6 text-[9px] bg-white/10 text-white/25 border border-white/10 cursor-not-allowed flex items-center justify-center">
+                            ✕
+                        </button>
+                    `;
+                } else {
+                    seatsHtml += `
+                        <button type="button" 
+                            data-seat="${seatId}"
+                            data-cat-id="${catObj.id}"
+                            onclick="toggleSeatSelection('${seatId}', '${catObj.id}')"
+                            title="Fauteuil ${seatId} • ${catObj.nom} (${Number(catObj.prix).toFixed(0)}€ + 3€ choix)"
+                            style="background-color: ${catObj.couleur}33; border: 1px solid ${catObj.couleur}; color: #FAF6EE;"
+                            class="seat-btn w-6 h-6 text-[9px] font-semibold flex items-center justify-center">
+                            ${i}
+                        </button>
+                    `;
+                }
+            }
+
+            return `
+                <div class="flex items-center gap-2">
+                    <span class="w-9 text-right text-[10px] font-mono text-orClair/70">${row.label}</span>
+                    <div class="flex items-center gap-1">${seatsHtml}</div>
+                    <span class="w-9 text-left text-[10px] font-mono text-orClair/70">${row.label}</span>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div class="w-full flex flex-col items-center">
+                <div class="text-[10px] uppercase tracking-[0.25em] text-or/80 mb-2 font-semibold">${block.section}</div>
+                <div class="space-y-1.5 flex flex-col items-center">${rowsHtml}</div>
+            </div>
+        `;
+    }).join('');
+
+    updateSelectedSeatsUI();
+}
+
+function toggleSeatSelection(seatId, catId) {
+    const existingIdx = selectedSeats.findIndex(s => s.id === seatId);
+    const btn = document.querySelector(`button[data-seat="${seatId}"]`);
+
+    if (existingIdx > -1) {
+        selectedSeats.splice(existingIdx, 1);
+        btn.classList.remove('seat-selected');
+    } else {
+        if (selectedSeats.length >= 10) {
+            return alert('Vous pouvez sélectionner au maximum 10 fauteuils par commande.');
+        }
+        const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
+        // Vérifier qu'on ne dépasse pas le quota interne de la catégorie
+        const sameCatCount = selectedSeats.filter(s => s.catId === catId).length;
+        if (sameCatCount >= catObj.places_restantes) {
+            return alert('Plus de disponibilité supplémentaire dans cette catégorie.');
+        }
+
+        selectedSeats.push({ id: seatId, catId, catObj });
+        btn.classList.add('seat-selected');
+    }
+
+    updateSelectedSeatsUI();
+    updateBookingTotal();
+}
+
+function updateSelectedSeatsUI() {
+    const display = document.getElementById('selected-seats-display');
+    if (selectedSeats.length === 0) {
+        display.textContent = 'Aucun fauteuil sélectionné (cliquez sur le plan)';
+    } else {
+        display.innerHTML = selectedSeats
+            .map(s => `<span class="inline-block bg-or/20 border border-or/50 text-orClair px-2 py-0.5 rounded mr-1.5 mb-1">${s.id} (${s.catObj.nom})</span>`)
+            .join('');
+    }
 }
 
 function updateBookingTotal() {
-    const selectedRadio = document.querySelector('input[name="book-cat"]:checked');
-    const qtyInput = document.getElementById('book-qty');
-    if (!selectedRadio) {
-        document.getElementById('book-total-price').textContent = '0,00 €';
-        return;
-    }
-    const prix = parseFloat(selectedRadio.dataset.prix);
-    const max = parseInt(selectedRadio.dataset.max, 10);
-    if (parseInt(qtyInput.value, 10) > max) qtyInput.value = max;
+    const totalEl = document.getElementById('book-total-price');
+    const badgeEl = document.getElementById('supplement-badge');
 
-    const total = prix * (parseInt(qtyInput.value, 10) || 1);
-    document.getElementById('book-total-price').textContent = total.toFixed(2).replace('.', ',') + ' €';
+    if (seatSelectionMode === 'auto') {
+        badgeEl.classList.add('hidden');
+        const selectedRadio = document.querySelector('input[name="book-cat"]:checked');
+        const qtyInput = document.getElementById('book-qty');
+        if (!selectedRadio) {
+            totalEl.textContent = '0,00 €';
+            return;
+        }
+        const prix = parseFloat(selectedRadio.dataset.prix);
+        const max = parseInt(selectedRadio.dataset.max, 10);
+        if (parseInt(qtyInput.value, 10) > max) qtyInput.value = max;
+
+        const total = prix * (parseInt(qtyInput.value, 10) || 1);
+        totalEl.textContent = total.toFixed(2).replace('.', ',') + ' €';
+    } else {
+        if (selectedSeats.length === 0) {
+            badgeEl.classList.add('hidden');
+            totalEl.textContent = '0,00 €';
+            return;
+        }
+        badgeEl.classList.remove('hidden');
+        const total = selectedSeats.reduce((sum, s) => sum + Number(s.catObj.prix) + SEAT_CHOICE_FEE, 0);
+        totalEl.textContent = total.toFixed(2).replace('.', ',') + ' €';
+    }
 }
 
 async function submitBooking(e) {
     e.preventDefault();
-    const selectedRadio = document.querySelector('input[name="book-cat"]:checked');
-    if (!selectedRadio) return alert('Veuillez choisir une catégorie.');
-
-    const btn = document.getElementById('btn-submit-booking');
-    btn.disabled = true;
-    btn.textContent = 'Réservation en cours...';
-
-    const catId = selectedRadio.value;
-    const qty = parseInt(document.getElementById('book-qty').value, 10);
     const nom = document.getElementById('book-name').value.trim();
     const email = document.getElementById('book-email').value.trim();
+    const btn = document.getElementById('btn-submit-booking');
 
-    try {
-        const { data, error } = await sb.rpc('reserver_billets', {
-            p_seance_id: selectedSeance.id,
-            p_categorie_id: catId,
-            p_client_nom: nom,
-            p_client_email: email,
-            p_quantite: qty
-        });
+    if (seatSelectionMode === 'auto') {
+        const selectedRadio = document.querySelector('input[name="book-cat"]:checked');
+        if (!selectedRadio) return alert('Veuillez choisir une catégorie.');
 
-        if (error) throw error;
+        btn.disabled = true;
+        btn.textContent = 'Réservation en cours...';
 
-        // Afficher le billet de confirmation
-        const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
-        document.getElementById('ticket-ref').textContent = data.reference;
-        document.getElementById('ticket-details').innerHTML = `
-            <div><strong>Titulaire :</strong> ${nom}</div>
-            <div><strong>Date :</strong> ${new Date(selectedSeance.date_heure).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
-            <div><strong>Placement :</strong> ${catObj.nom} (${catObj.zone})</div>
-            <div><strong>Quantité :</strong> ${qty} billet(s) — <strong>${Number(data.montant_total).toFixed(2)} €</strong></div>
-        `;
+        const catId = selectedRadio.value;
+        const qty = parseInt(document.getElementById('book-qty').value, 10);
 
-        document.getElementById('booking-step-form').classList.add('hidden');
-        document.getElementById('booking-step-success').classList.remove('hidden');
+        try {
+            const { data, error } = await sb.rpc('reserver_billets', {
+                p_seance_id: selectedSeance.id,
+                p_categorie_id: catId,
+                p_client_nom: nom,
+                p_client_email: email,
+                p_quantite: qty,
+                p_sieges: [],
+                p_supplement_unitaire: 0
+            });
 
-        await loadAllData();
-    } catch (err) {
-        alert(err.message || 'Erreur lors de la réservation.');
-    } finally {
-        btn.disabled = false;
-        btn.textContent = 'Confirmer la réservation';
+            if (error) throw error;
+
+            const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
+            showBookingConfirmation(
+                [data.reference],
+                nom,
+                `${catObj.nom} (${catObj.zone}) — Placement libre`,
+                qty,
+                data.montant_total
+            );
+            await loadAllData();
+        } catch (err) {
+            alert(err.message || 'Erreur lors de la réservation.');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Confirmer la réservation';
+        }
+    } else {
+        // Mode Plan de salle (+3€ par place)
+        if (selectedSeats.length === 0) {
+            return alert('Veuillez sélectionner au moins un fauteuil sur le plan de la salle.');
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Réservation des fauteuils...';
+
+        try {
+            // Regrouper les fauteuils par catégorie pour décrémenter chaque quota proprement
+            const byCat = {};
+            selectedSeats.forEach(s => {
+                if (!byCat[s.catId]) byCat[s.catId] = [];
+                byCat[s.catId].push(s.id);
+            });
+
+            const refs = [];
+            let grandTotal = 0;
+
+            for (const [catId, seatIds] of Object.entries(byCat)) {
+                const { data, error } = await sb.rpc('reserver_billets', {
+                    p_seance_id: selectedSeance.id,
+                    p_categorie_id: catId,
+                    p_client_nom: nom,
+                    p_client_email: email,
+                    p_quantite: seatIds.length,
+                    p_sieges: seatIds,
+                    p_supplement_unitaire: SEAT_CHOICE_FEE
+                });
+                if (error) throw error;
+                refs.push(data.reference);
+                grandTotal += Number(data.montant_total);
+            }
+
+            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.catObj.nom})`).join(', ');
+            showBookingConfirmation(
+                refs,
+                nom,
+                `Fauteuils numérotés : <strong>${seatsSummary}</strong>`,
+                selectedSeats.length,
+                grandTotal
+            );
+            await loadAllData();
+        } catch (err) {
+            alert(err.message || 'Erreur lors de la réservation des fauteuils.');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Confirmer la réservation';
+        }
     }
 }
 
+function showBookingConfirmation(refs, nom, placementHtml, qty, total) {
+    document.getElementById('ticket-ref').textContent = refs.join(' / ');
+    document.getElementById('ticket-details').innerHTML = `
+        <div><strong>Titulaire :</strong> ${nom}</div>
+        <div><strong>Date :</strong> ${new Date(selectedSeance.date_heure).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
+        <div><strong>Placement :</strong> ${placementHtml}</div>
+        <div><strong>Quantité :</strong> ${qty} billet(s) — <strong>${Number(total).toFixed(2)} €</strong></div>
+    `;
+    document.getElementById('booking-step-form').classList.add('hidden');
+    document.getElementById('booking-step-success').classList.remove('hidden');
+}
+
 // =========================================================
-// ESPACE GESTION (ADMIN) : CRÉATION MULTIPLE & SUIVI
+// ESPACE GESTION (ADMIN)
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
@@ -362,7 +622,6 @@ async function submitBulkSeances(e) {
     btn.disabled = true;
     btn.textContent = 'Création en cours...';
 
-    // 1. Récupérer le modèle de catégories
     const catRows = [...document.querySelectorAll('.cat-row')];
     const categoriesTemplate = catRows.map(r => ({
         couleur: r.querySelector('.cat-color').value,
@@ -378,7 +637,6 @@ async function submitBulkSeances(e) {
         return alert('Ajoute au moins une catégorie de places.');
     }
 
-    // 2. Construire la liste des dates/heures à insérer
     const seancesToCreate = [];
 
     if (creationMode === 'single') {
@@ -433,7 +691,6 @@ async function submitBulkSeances(e) {
     }
 
     try {
-        // Insérer toutes les séances
         const { data: insertedSeances, error: errIns } = await sb
             .from('seances')
             .insert(seancesToCreate)
@@ -441,7 +698,6 @@ async function submitBulkSeances(e) {
 
         if (errIns) throw errIns;
 
-        // Préparer toutes les catégories liées
         const allCatsToInsert = [];
         insertedSeances.forEach(s => {
             categoriesTemplate.forEach(ct => {
@@ -484,7 +740,6 @@ function switchAdminTab(tab) {
 }
 
 function renderAdminDashboard() {
-    // KPIs
     let totalBillets = 0;
     let totalRestantes = 0;
     let totalCA = 0;
@@ -505,7 +760,6 @@ function renderAdminDashboard() {
     document.getElementById('kpi-restantes').textContent = totalRestantes;
     document.getElementById('kpi-ca').textContent = totalCA.toLocaleString('fr-FR') + ' €';
 
-    // Liste admin des séances
     const list = document.getElementById('admin-tab-seances');
     if (allSeances.length === 0) {
         list.innerHTML = `<p class="text-sm text-ivoire/60">Aucune séance créée pour le moment.</p>`;
@@ -540,21 +794,28 @@ function renderAdminDashboard() {
         }).join('');
     }
 
-    // Tableau des réservations
     const tbody = document.getElementById('admin-reservations-body');
-    tbody.innerHTML = allReservations.map(r => `
-        <tr class="hover:bg-white/5">
-            <td class="p-4 font-mono text-xs text-or">${r.reference}</td>
-            <td class="p-4">
-                <div class="font-semibold text-ivoire">${r.client_nom}</div>
-                <div class="text-xs text-ivoire/55">${r.client_email}</div>
-            </td>
-            <td class="p-4 text-xs">${r.seances ? new Date(r.seances.date_heure).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '-'}</td>
-            <td class="p-4 text-xs">${r.seance_categories ? r.seance_categories.nom : '-'}</td>
-            <td class="p-4 font-bold">${r.quantite}</td>
-            <td class="p-4 font-bold text-emerald-400">${Number(r.montant_total).toFixed(2)} €</td>
-        </tr>
-    `).join('');
+    tbody.innerHTML = allReservations.map(r => {
+        const siegesInfo = (r.sieges && r.sieges.length > 0)
+            ? `<span class="text-or font-semibold">[${r.sieges.join(', ')}]</span>`
+            : `<span class="text-ivoire/45 italic">Placement libre</span>`;
+        return `
+            <tr class="hover:bg-white/5">
+                <td class="p-4 font-mono text-xs text-or">${r.reference}</td>
+                <td class="p-4">
+                    <div class="font-semibold text-ivoire">${r.client_nom}</div>
+                    <div class="text-xs text-ivoire/55">${r.client_email}</div>
+                </td>
+                <td class="p-4 text-xs">${r.seances ? new Date(r.seances.date_heure).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '-'}</td>
+                <td class="p-4 text-xs">
+                    <div>${r.seance_categories ? r.seance_categories.nom : '-'}</div>
+                    <div class="mt-0.5">${siegesInfo}</div>
+                </td>
+                <td class="p-4 font-bold">${r.quantite}</td>
+                <td class="p-4 font-bold text-emerald-400">${Number(r.montant_total).toFixed(2)} €</td>
+            </tr>
+        `;
+    }).join('');
 
     lucide.createIcons();
 }
