@@ -12,9 +12,11 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 let allSeances = [];
 let allReservations = [];
 let allPromos = [];
+let siteSettings = { maintenance_mode: false, maintenance_message: '' };
 let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
+let countdownTimerInterval = null;
 
 // État du calendrier interactif
 let currentCalYear = new Date().getFullYear();
@@ -22,7 +24,7 @@ let currentCalMonth = new Date().getMonth();
 let selectedDateKey = null;
 let displayLayout = 'calendar';
 
-// État du placement, promo & liste des billets individuels courants
+// État du placement, promo & billets courants
 let seatSelectionMode = 'auto';
 let selectedSeats = [];
 let activePromo = null;
@@ -35,6 +37,17 @@ function toLocalDateKey(dateObj) {
     return `${y}-${m}-${d}`;
 }
 
+function getDefaultOpeningDate(sessionDate) {
+    const d = new Date(sessionDate);
+    d.setMonth(d.getMonth() - 1);
+    return d;
+}
+
+function isSessionOpenForPublic(seance) {
+    if (!seance.ouverture_billetterie) return true;
+    return new Date() >= new Date(seance.ouverture_billetterie);
+}
+
 // =========================================================
 // INITIALISATION & ÉCOUTE DE LA FENÊTRE PLAN DE SALLE
 // =========================================================
@@ -42,6 +55,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     lucide.createIcons();
     initDefaultCategoryRows();
     await loadAllData(true);
+    startLiveCountdowns();
 });
 
 window.addEventListener('message', (event) => {
@@ -71,6 +85,19 @@ function applySelectedSeatsFromMap(seanceId, seats) {
 
 async function loadAllData(autoJumpToFirstSession = false) {
     try {
+        // 1. Paramètres du site (Maintenance)
+        const { data: settings } = await sb
+            .from('site_settings')
+            .select('*')
+            .eq('id', 1)
+            .single();
+
+        if (settings) {
+            siteSettings = settings;
+            applyMaintenanceOverlay();
+        }
+
+        // 2. Séances & catégories
         const { data: seances, error: errS } = await sb
             .from('seances')
             .select(`*, seance_categories(*)`)
@@ -79,6 +106,7 @@ async function loadAllData(autoJumpToFirstSession = false) {
         if (errS) throw errS;
         allSeances = seances || [];
 
+        // 3. Réservations
         const { data: resas, error: errR } = await sb
             .from('reservations')
             .select(`*, seances(date_heure), seance_categories(nom, zone, prix, couleur)`)
@@ -86,6 +114,7 @@ async function loadAllData(autoJumpToFirstSession = false) {
 
         if (!errR) allReservations = resas || [];
 
+        // 4. Codes promo
         const { data: promos, error: errP } = await sb
             .from('promo_codes')
             .select('*')
@@ -109,6 +138,22 @@ async function loadAllData(autoJumpToFirstSession = false) {
     }
 }
 
+function applyMaintenanceOverlay() {
+    const overlay = document.getElementById('maintenance-overlay');
+    const customText = document.getElementById('maintenance-custom-text');
+    const isAdminViewActive = !document.getElementById('view-admin').classList.contains('hidden');
+
+    if (siteSettings.maintenance_message) {
+        customText.textContent = siteSettings.maintenance_message;
+    }
+
+    if (siteSettings.maintenance_mode && !isAdminViewActive) {
+        overlay.classList.remove('hidden');
+    } else {
+        overlay.classList.add('hidden');
+    }
+}
+
 // =========================================================
 // NAVIGATION & MODALES
 // =========================================================
@@ -120,12 +165,13 @@ function switchView(view) {
     const btnAdm = document.getElementById('nav-admin');
 
     if (view === 'public') {
-        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium bg-or/20 text-orClair border border-or/40 transition';
-        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/75 hover:text-orClair border border-transparent hover:border-or/30 flex items-center gap-1.5 transition';
+        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold bg-or/20 text-orClair border border-or/40 transition';
+        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-ivoire/80 hover:text-orClair border border-transparent hover:border-or/40 flex items-center gap-1.5 transition';
     } else {
-        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium bg-or/20 text-orClair border border-or/40 flex items-center gap-1.5 transition';
-        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/75 hover:text-orClair border border-transparent hover:border-or/30 transition';
+        btnAdm.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold bg-or/20 text-orClair border border-or/40 flex items-center gap-1.5 transition';
+        btnPub.className = 'px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-ivoire/80 hover:text-orClair border border-transparent hover:border-or/40 transition';
     }
+    applyMaintenanceOverlay();
 }
 
 function openAdminGate() {
@@ -150,6 +196,44 @@ function verifyAdminPin() {
 
 function closeModal(id) {
     document.getElementById(id).classList.add('hidden');
+}
+
+// =========================================================
+// COMPTE À REBOURS EN DIRECT POUR OUVERTURE BILLETTERIE
+// =========================================================
+function formatCountdownString(targetIso) {
+    const diff = new Date(targetIso).getTime() - Date.now();
+    if (diff <= 0) return null;
+
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+    const minutes = Math.floor((diff / (1000 * 60)) % 60);
+    const seconds = Math.floor((diff / 1000) % 60);
+
+    const parts = [];
+    if (days > 0) parts.push(`${days}j`);
+    parts.push(`${String(hours).padStart(2, '0')}h`);
+    parts.push(`${String(minutes).padStart(2, '0')}m`);
+    parts.push(`${String(seconds).padStart(2, '0')}s`);
+    return parts.join(' ');
+}
+
+function startLiveCountdowns() {
+    if (countdownTimerInterval) clearInterval(countdownTimerInterval);
+    countdownTimerInterval = setInterval(() => {
+        const els = document.querySelectorAll('[data-countdown-target]');
+        let needsRerender = false;
+        els.forEach(el => {
+            const target = el.dataset.countdownTarget;
+            const formatted = formatCountdownString(target);
+            if (!formatted) {
+                needsRerender = true;
+            } else {
+                el.textContent = formatted;
+            }
+        });
+        if (needsRerender) renderCalendarAndSessions();
+    }, 1000);
 }
 
 // =========================================================
@@ -234,23 +318,33 @@ function renderCalendarAndSessions() {
             return s.statut === 'complet' || rem === 0;
         });
 
+        const allUpcoming = hasSessions && daySeances.every(s => !isSessionOpenForPublic(s));
+
         let baseClasses = 'h-14 sm:h-16 rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition relative text-left ';
         if (isSelected) {
-            baseClasses += 'bg-gradient-to-br from-[#D4AF37] to-[#B58E22] text-velours font-bold ring-2 ring-orClair shadow-lg cursor-pointer';
+            baseClasses += 'bg-gradient-to-br from-[#E5C158] to-[#B8860B] text-velours font-bold ring-2 ring-orClair shadow-lg cursor-pointer';
         } else if (hasSessions) {
             baseClasses += 'bg-veloursClair border border-or/45 hover:border-or text-ivoire cursor-pointer';
         } else {
             baseClasses += 'bg-white/[0.03] border border-transparent text-ivoire/30 cursor-default';
         }
 
-        const badgeHtml = hasSessions
-            ? (allSoldOut
-                ? `<span class="text-[9px] uppercase font-bold ${isSelected ? 'text-velours' : 'text-red-400'}">Complet</span>`
-                : `<div class="flex items-center gap-1">
-                    <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-velours' : 'bg-or'}"></span>
+        let badgeHtml = `<span class="text-[9px] opacity-40 hidden sm:inline">Relâche</span>`;
+        if (hasSessions) {
+            if (allSoldOut) {
+                badgeHtml = `<span class="text-[9px] uppercase font-bold ${isSelected ? 'text-velours' : 'text-red-400'}">Complet</span>`;
+            } else if (allUpcoming) {
+                badgeHtml = `<div class="flex items-center gap-1">
+                    <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-velours' : 'bg-amber-400'}"></span>
+                    <span class="text-[9px] font-semibold ${isSelected ? 'text-velours' : 'text-amber-300'}">Bientôt</span>
+                </div>`;
+            } else {
+                badgeHtml = `<div class="flex items-center gap-1">
+                    <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-velours' : 'bg-emerald-400'}"></span>
                     <span class="text-[10px] font-semibold ${isSelected ? 'text-velours' : 'text-orClair'}">${daySeances.length} séance${daySeances.length > 1 ? 's' : ''}</span>
-                   </div>`)
-            : `<span class="text-[9px] opacity-40 hidden sm:inline">Relâche</span>`;
+                </div>`;
+            }
+        }
 
         cellsHtml += `
             <button type="button" onclick="selectCalendarDay('${key}')" class="${baseClasses}">
@@ -287,7 +381,7 @@ function renderSelectedDayPanel(sessionsByDate) {
             <div class="text-center py-10 px-4 bg-velours/60 rounded-2xl border border-or/15">
                 <i data-lucide="moon" class="w-8 h-8 text-or/50 mx-auto mb-2.5"></i>
                 <p class="font-theatre text-xl text-orClair">Relâche à l'Opéra de Vichy</p>
-                <p class="text-xs text-ivoire/60 mt-1">Aucune représentation n'est programmée ce jour-là. Cliquez sur une date avec une pastille dorée dans le calendrier.</p>
+                <p class="text-xs text-ivoire/60 mt-1">Aucune représentation n'est programmée ce jour-là. Cliquez sur une date avec une pastille dans le calendrier.</p>
             </div>
         `;
         return;
@@ -295,7 +389,7 @@ function renderSelectedDayPanel(sessionsByDate) {
 
     panel.innerHTML = `
         <div class="border-b border-or/20 pb-4 mb-5">
-            <span class="text-[11px] uppercase tracking-widest text-or font-semibold">Étape 2 • Choisissez votre horaire</span>
+            <span class="text-[11px] uppercase tracking-widest text-or font-bold">Séances du jour</span>
             <h3 class="font-theatre text-2xl sm:text-3xl font-bold text-ivoire capitalize mt-0.5">${formattedDay}</h3>
         </div>
 
@@ -309,9 +403,61 @@ function renderSelectedDayPanel(sessionsByDate) {
                 const totalRestantes = cats.reduce((acc, c) => acc + c.places_restantes, 0);
                 const minPrix = cats.length ? Math.min(...cats.map(c => Number(c.prix))) : 0;
                 const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
+                const isOpen = isSessionOpenForPublic(s);
+
+                // Badge statut
+                let statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">En vente</span>`;
+                if (isSoldOut) {
+                    statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`;
+                } else if (!isOpen) {
+                    statusBadge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">Ouverture programmée</span>`;
+                }
+
+                // Zone basse : bouton réserver OU compte à rebours d'ouverture
+                let footerHtml = '';
+                if (isSoldOut) {
+                    footerHtml = `
+                        <div class="flex items-center justify-between pt-3 border-t border-or/15">
+                            <span class="text-xs text-red-300 font-semibold">Toutes les places ont été attribuées</span>
+                            <button disabled class="bg-white/10 text-white/40 cursor-not-allowed px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider">Complet</button>
+                        </div>
+                    `;
+                } else if (!isOpen) {
+                    const openDateObj = new Date(s.ouverture_billetterie);
+                    const openStr = openDateObj.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+                    const cdInitial = formatCountdownString(s.ouverture_billetterie) || 'Imminent';
+
+                    footerHtml = `
+                        <div class="pt-3 border-t border-or/15 bg-amber-950/35 -mx-5 -mb-5 p-4 rounded-b-2xl border-t-amber-500/30">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <span class="text-[10px] uppercase tracking-wider text-amber-300 font-bold block">Ouverture des ventes le ${openStr}</span>
+                                    <span class="text-xs text-ivoire/70">Dès <strong>${minPrix} €</strong></span>
+                                </div>
+                                <div class="text-right bg-velours px-3 py-1.5 rounded-xl border border-amber-400/40">
+                                    <span class="text-[9px] uppercase tracking-widest text-amber-300/80 block">Compte à rebours</span>
+                                    <span data-countdown-target="${s.ouverture_billetterie}" class="font-mono font-bold text-sm text-orClair">${cdInitial}</span>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    footerHtml = `
+                        <div class="flex items-center justify-between pt-3 border-t border-or/15">
+                            <div>
+                                <span class="text-[10px] uppercase tracking-wider text-ivoire/50 block">À partir de</span>
+                                <span class="text-lg font-bold text-or">${minPrix} €</span>
+                            </div>
+                            <button onclick="openBookingModal('${s.id}')" class="btn-gold px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
+                                <i data-lucide="ticket" class="w-4 h-4"></i>
+                                Réserver
+                            </button>
+                        </div>
+                    `;
+                }
 
                 return `
-                    <div class="bg-velours border border-or/35 rounded-2xl p-5 hover:border-or transition">
+                    <div class="bg-velours border border-or/35 rounded-2xl p-5 hover:border-or transition overflow-hidden">
                         <div class="flex items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2.5">
                                 <span class="px-3 py-1 rounded-lg bg-or/20 border border-or/40 text-orClair font-bold text-base flex items-center gap-1.5">
@@ -320,10 +466,7 @@ function renderSelectedDayPanel(sessionsByDate) {
                                 </span>
                                 <span class="text-xs uppercase tracking-wider font-semibold text-ivoire/80">${momentLabel}</span>
                             </div>
-                            ${isSoldOut
-                                ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">COMPLET</span>`
-                                : `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Disponible</span>`
-                            }
+                            ${statusBadge}
                         </div>
 
                         <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-or/15 pt-3 mb-4 text-xs">
@@ -338,19 +481,7 @@ function renderSelectedDayPanel(sessionsByDate) {
                             `).join('')}
                         </div>
 
-                        <div class="flex items-center justify-between pt-3 border-t border-or/15">
-                            <div>
-                                <span class="text-[10px] uppercase tracking-wider text-ivoire/50 block">À partir de</span>
-                                <span class="text-lg font-bold text-or">${minPrix} €</span>
-                            </div>
-                            <button 
-                                onclick="openBookingModal('${s.id}')" 
-                                ${isSoldOut ? 'disabled' : ''}
-                                class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
-                                <i data-lucide="ticket" class="w-4 h-4"></i>
-                                ${isSoldOut ? 'Complet' : 'Réserver'}
-                            </button>
-                        </div>
+                        ${footerHtml}
                     </div>
                 `;
             }).join('')}
@@ -377,6 +508,17 @@ function renderMonthAgendaView(monthSeances) {
         const totalRestantes = cats.reduce((acc, c) => acc + c.places_restantes, 0);
         const minPrix = cats.length ? Math.min(...cats.map(c => Number(c.prix))) : 0;
         const isSoldOut = s.statut === 'complet' || totalRestantes === 0;
+        const isOpen = isSessionOpenForPublic(s);
+
+        let actionHtml = '';
+        if (isSoldOut) {
+            actionHtml = `<button disabled class="bg-white/10 text-white/40 cursor-not-allowed px-5 py-2.5 rounded-xl font-bold text-xs uppercase">Complet</button>`;
+        } else if (!isOpen) {
+            const openStr = new Date(s.ouverture_billetterie).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+            actionHtml = `<span class="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-semibold">Ouvre le ${openStr}</span>`;
+        } else {
+            actionHtml = `<button onclick="openBookingModal('${s.id}')" class="btn-gold px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider">Réserver</button>`;
+        }
 
         return `
             <div class="bg-veloursCard/90 art-nouveau-border rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-or/60 transition">
@@ -393,24 +535,22 @@ function renderMonthAgendaView(monthSeances) {
                         <p class="text-xs text-ivoire/60 mt-0.5">Opéra de Vichy • Dès <strong class="text-or">${minPrix} €</strong></p>
                     </div>
                 </div>
-
-                <button 
-                    onclick="openBookingModal('${s.id}')" 
-                    ${isSoldOut ? 'disabled' : ''}
-                    class="${isSoldOut ? 'bg-white/10 text-white/40 cursor-not-allowed' : 'btn-gold'} px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shrink-0 self-end sm:self-center">
-                    ${isSoldOut ? 'Complet' : 'Réserver'}
-                </button>
+                <div class="self-end sm:self-center">${actionHtml}</div>
             </div>
         `;
     }).join('');
 }
 
 // =========================================================
-// MODALE RÉSERVATION & CONSTRUCTION DES BILLETS INDIVIDUELS
+// MODALE RÉSERVATION CLIENT & E-BILLETS INDIVIDUELS
 // =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
     if (!selectedSeance) return;
+
+    if (!isSessionOpenForPublic(selectedSeance)) {
+        return alert('La billetterie pour cette séance n’est pas encore ouverte.');
+    }
 
     selectedSeats = [];
     activePromo = null;
@@ -469,12 +609,7 @@ function openExternalSeatMap() {
     const left = Math.round((window.screen.availWidth - width) / 2);
     const top = Math.round((window.screen.availHeight - height) / 2);
 
-    const popup = window.open(
-        url,
-        'PlanSalleOperaVichy',
-        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-    );
-
+    const popup = window.open(url, 'PlanSalleOperaVichy', `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`);
     if (!popup) window.open(url, '_blank');
 }
 
@@ -614,7 +749,8 @@ async function submitBooking(e) {
                 p_quantite: qty,
                 p_sieges: [],
                 p_supplement_unitaire: 0,
-                p_code_promo: promoCodeStr
+                p_code_promo: promoCodeStr,
+                p_is_admin: false
             });
 
             if (error) throw error;
@@ -677,7 +813,8 @@ async function submitBooking(e) {
                     p_quantite: seatIds.length,
                     p_sieges: seatIds,
                     p_supplement_unitaire: SEAT_CHOICE_FEE,
-                    p_code_promo: !promoUsed ? promoCodeStr : null
+                    p_code_promo: !promoUsed ? promoCodeStr : null,
+                    p_is_admin: false
                 });
                 if (error) throw error;
                 if (promoCodeStr) promoUsed = true;
@@ -767,10 +904,6 @@ function showIndividualTicketsConfirmation(tickets) {
     lucide.createIcons();
 }
 
-// =========================================================
-// MOTEUR E-BILLET LUXE CANVAS HD -> PDF (1 BILLET PAR PAGE)
-// AVEC TOUS LES ACCENTS, APOSTROPHES & POLICES THÉÂTRE
-// =========================================================
 function roundRectPath(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -788,14 +921,13 @@ function roundRectPath(ctx, x, y, w, h, r) {
 function renderLuxuryTicketCanvas(t) {
     const W = 1600;
     const H = 680;
-    const stubX = 1140; // Souche détachable à droite
+    const stubX = 1140;
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    // 1. Fond dégradé Velours Bordeaux Profond
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
     bgGrad.addColorStop(0, '#2A0711');
     bgGrad.addColorStop(0.5, '#150308');
@@ -804,14 +936,12 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fillStyle = bgGrad;
     ctx.fill();
 
-    // Halo lumineux doré subtil en arrière-plan
     const glowGrad = ctx.createRadialGradient(420, 120, 20, 420, 120, 620);
     glowGrad.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
     glowGrad.addColorStop(1, 'rgba(212, 175, 55, 0)');
     ctx.fillStyle = glowGrad;
     ctx.fillRect(0, 0, stubX, H);
 
-    // 2. Fond plus sombre pour la souche de contrôle à droite
     ctx.save();
     roundRectPath(ctx, 0, 0, W, H, 28);
     ctx.clip();
@@ -819,7 +949,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fillRect(stubX, 0, W - stubX, H);
     ctx.restore();
 
-    // 3. Double cadre doré Art Nouveau
     const goldGrad = ctx.createLinearGradient(0, 0, W, 0);
     goldGrad.addColorStop(0, '#B58E22');
     goldGrad.addColorStop(0.5, '#F6E6B4');
@@ -835,7 +964,6 @@ function renderLuxuryTicketCanvas(t) {
     roundRectPath(ctx, 24, 24, W - 48, H - 48, 16);
     ctx.stroke();
 
-    // Rosaces dorées aux 4 coins
     const corners = [[38, 38], [W - 38, 38], [38, H - 38], [W - 38, H - 38]];
     ctx.fillStyle = '#D4AF37';
     corners.forEach(([cx, cy]) => {
@@ -844,7 +972,6 @@ function renderLuxuryTicketCanvas(t) {
         ctx.fill();
     });
 
-    // 4. Ligne de découpe verticale de la souche + encoches semi-circulaires
     ctx.save();
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
     ctx.lineWidth = 2.5;
@@ -855,7 +982,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.stroke();
     ctx.restore();
 
-    // Encoches haut et bas
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(stubX, 0, 18, 0, Math.PI);
@@ -864,14 +990,11 @@ function renderLuxuryTicketCanvas(t) {
     ctx.arc(stubX, H, 18, Math.PI, Math.PI * 2);
     ctx.fill();
 
-    // 5. En-tête Spectacle (Partie Gauche)
     const leftX = 64;
-
     ctx.fillStyle = '#D4AF37';
     ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('OPÉRA DE VICHY  •  SALLE À L’ITALIENNE', leftX, 76);
 
-    // Badge Billet X / Y
     ctx.fillStyle = 'rgba(212, 175, 55, 0.18)';
     ctx.strokeStyle = '#D4AF37';
     ctx.lineWidth = 1.5;
@@ -884,17 +1007,14 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fillText(`BILLET ${t.index} / ${t.totalCount}`, stubX - 125, 73);
     ctx.textAlign = 'left';
 
-    // Grand Titre "LE 7ÈME CIEL"
     ctx.fillStyle = goldGrad;
     ctx.font = '900 58px "Cinzel Decorative", Georgia, serif';
     ctx.fillText('LE 7ÈME CIEL', leftX, 146);
 
-    // Sous-titre italique
     ctx.fillStyle = '#F3E5AB';
     ctx.font = 'italic 600 26px "Cormorant Garamond", Georgia, serif';
     ctx.fillText('La Grande Comédie Musicale — Saison Officielle', leftX, 184);
 
-    // Filet séparateur doré
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -902,7 +1022,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.lineTo(stubX - 45, 208);
     ctx.stroke();
 
-    // 6. Informations Spectateur & Date (2 colonnes propres)
     const dateObj = new Date(t.dateIso);
     const dateFormatted = dateObj.toLocaleDateString('fr-FR', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
@@ -910,7 +1029,6 @@ function renderLuxuryTicketCanvas(t) {
     const dateCap = dateFormatted.charAt(0).toUpperCase() + dateFormatted.slice(1);
     const timeFormatted = dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-    // Colonne 1 : Titulaire
     ctx.fillStyle = '#D4AF37';
     ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('TITULAIRE DU BILLET', leftX, 246);
@@ -919,7 +1037,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.font = '700 27px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(t.nom, leftX, 282);
 
-    // Colonne 2 : Date & Heure
     const col2X = 560;
     ctx.fillStyle = '#D4AF37';
     ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
@@ -933,7 +1050,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.font = '600 21px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`Lever de rideau à ${timeFormatted}`, col2X, 310);
 
-    // 7. Cartouche Placement & Catégorie
     ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
     ctx.lineWidth = 2;
@@ -941,7 +1057,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.fill();
     ctx.stroke();
 
-    // Pastille couleur de catégorie
     ctx.fillStyle = t.categorieCouleur || '#D4AF37';
     ctx.beginPath();
     ctx.arc(leftX + 34, 396, 12, 0, Math.PI * 2);
@@ -959,17 +1074,15 @@ function renderLuxuryTicketCanvas(t) {
     ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`Emplacement : ${t.zoneLabel}`, leftX + 62, 456);
 
-    // 8. Mentions bas de billet gauche
     ctx.fillStyle = '#D4AF37';
     ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`Tarif payé : ${Number(t.prixUnitaire).toFixed(2).replace('.', ',')} € TTC`, leftX, 535);
+    ctx.fillText(`Tarif : ${Number(t.prixUnitaire).toFixed(2).replace('.', ',')} € TTC`, leftX, 535);
 
     ctx.fillStyle = 'rgba(250, 246, 238, 0.65)';
     ctx.font = '400 16px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('1 Rue du Casino, 03200 Vichy  •  Ouverture des portes 45 minutes avant le spectacle.', leftX, 576);
     ctx.fillText('Présentez ce billet (imprimé ou sur smartphone) au contrôle d’accès de l’Opéra.', leftX, 604);
 
-    // 9. SOUCHE DROITE : QR CODE UNIQUE + RÉFÉRENCE
     const stubCenterX = stubX + (W - stubX) / 2;
     ctx.textAlign = 'center';
 
@@ -981,7 +1094,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('ENTRÉE UNIQUE', stubCenterX, 104);
 
-    // Génération du QR Code individuel HD
     const qrCanvas = document.createElement('canvas');
     new QRious({
         element: qrCanvas,
@@ -992,7 +1104,6 @@ function renderLuxuryTicketCanvas(t) {
         level: 'H'
     });
 
-    // Écrin blanc + bordure dorée pour le QR code
     const qrSize = 250;
     const qrX = stubCenterX - qrSize / 2;
     const qrY = 132;
@@ -1005,7 +1116,6 @@ function renderLuxuryTicketCanvas(t) {
 
     ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
-    // Numéro de billet sous le QR Code
     ctx.fillStyle = '#FAF6EE';
     ctx.font = '700 22px monospace';
     ctx.fillText(t.ticketCode, stubCenterX, 442);
@@ -1018,7 +1128,6 @@ function renderLuxuryTicketCanvas(t) {
     ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(t.categorieNom, stubCenterX, 512);
 
-    // Code-barres décoratif en bas de la souche
     const bars = [4, 2, 6, 2, 4, 4, 2, 6, 2, 2, 4, 6, 2, 4, 2, 4, 6, 2, 4];
     let bx = stubCenterX - 110;
     ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
@@ -1038,33 +1147,27 @@ async function downloadTicketPDF() {
     btn.disabled = true;
     btn.textContent = 'Création des billets HD...';
 
-    // Attendre que les polices Google Fonts soient bien prêtes pour le Canvas
     if (document.fonts && document.fonts.ready) {
         await document.fonts.ready;
     }
 
     const { jsPDF } = window.jspdf;
-    // Format A4 Paysage : 1 grand billet somptueux pleine largeur par page !
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
     currentIndividualTickets.forEach((t, idx) => {
         if (idx > 0) doc.addPage();
 
-        // Fond blanc pur autour du billet pour une impression nette
         doc.setFillColor(255, 255, 255);
         doc.rect(0, 0, 297, 210, 'F');
 
-        // En-tête discret de page
         doc.setTextColor(120, 95, 65);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
         doc.text(`OPÉRA DE VICHY — BILLETTERIE OFFICIELLE « LE 7ÈME CIEL »  |  E-BILLET ${t.index} SUR ${t.totalCount}`, 148.5, 22, { align: 'center' });
 
-        // Rendu Canvas HD du billet (ratio 1600x680 => 267mm x 113.5mm)
         const ticketImgData = renderLuxuryTicketCanvas(t);
         doc.addImage(ticketImgData, 'PNG', 15, 34, 267, 113.5);
 
-        // Encadré consignes d'accès sous le billet
         doc.setDrawColor(212, 175, 55);
         doc.setLineWidth(0.4);
         doc.roundedRect(15, 158, 267, 32, 3, 3, 'S');
@@ -1171,10 +1274,15 @@ function reopenTicketPdf(resId) {
 }
 
 // =========================================================
-// ESPACE GESTION (ADMIN)
+// ESPACE RÉGIE (ADMIN) : SÉANCES, COMPLET, BLOCAGE & GUICHET
 // =========================================================
 function openBulkModal() {
     document.getElementById('modal-bulk').classList.remove('hidden');
+}
+
+function toggleCustomOpeningInput() {
+    const rule = document.querySelector('input[name="opening-rule"]:checked').value;
+    document.getElementById('custom-opening-wrapper').classList.toggle('hidden', rule !== 'custom');
 }
 
 function setCreationMode(mode) {
@@ -1219,6 +1327,18 @@ function addCategoryRow(data = { nom: '', zone: 'Orchestre', prix: 50, quota: 10
     container.appendChild(row);
 }
 
+function computeOpeningIso(sessionDateObj) {
+    const rule = document.querySelector('input[name="opening-rule"]:checked').value;
+    if (rule === 'now') {
+        return new Date().toISOString();
+    }
+    if (rule === 'custom') {
+        const val = document.getElementById('custom-opening-datetime').value;
+        return val ? new Date(val).toISOString() : getDefaultOpeningDate(sessionDateObj).toISOString();
+    }
+    return getDefaultOpeningDate(sessionDateObj).toISOString();
+}
+
 async function submitBulkSeances(e) {
     e.preventDefault();
     const btn = document.getElementById('btn-save-seances');
@@ -1250,8 +1370,10 @@ async function submitBulkSeances(e) {
             btn.textContent = 'Générer & Publier';
             return alert('Renseigne la date et l’heure.');
         }
+        const sDate = new Date(`${dateVal}T${timeVal}:00`);
         seancesToCreate.push({
-            date_heure: new Date(`${dateVal}T${timeVal}:00`).toISOString()
+            date_heure: sDate.toISOString(),
+            ouverture_billetterie: computeOpeningIso(sDate)
         });
     } else {
         const startStr = document.getElementById('multi-start').value;
@@ -1274,8 +1396,10 @@ async function submitBulkSeances(e) {
                 const mm = String(current.getMonth() + 1).padStart(2, '0');
                 const dd = String(current.getDate()).padStart(2, '0');
                 times.forEach(t => {
+                    const sDate = new Date(`${yyyy}-${mm}-${dd}T${t}:00`);
                     seancesToCreate.push({
-                        date_heure: new Date(`${yyyy}-${mm}-${dd}T${t}:00`).toISOString()
+                        date_heure: sDate.toISOString(),
+                        ouverture_billetterie: computeOpeningIso(sDate)
                     });
                 });
             }
@@ -1307,7 +1431,8 @@ async function submitBulkSeances(e) {
                     couleur: ct.couleur,
                     prix: ct.prix,
                     quota_total: ct.quota,
-                    places_restantes: ct.quota
+                    places_restantes: ct.quota,
+                    places_bloquees: 0
                 });
             });
         });
@@ -1324,6 +1449,130 @@ async function submitBulkSeances(e) {
         btn.disabled = false;
         btn.textContent = 'Générer & Publier';
     }
+}
+
+// 1. Basculer Complet / Ouvert en 1 clic
+async function toggleSeanceStatus(seanceId, currentStatut) {
+    const newStatut = currentStatut === 'complet' ? 'ouverte' : 'complet';
+    await sb.from('seances').update({ statut: newStatut }).eq('id', seanceId);
+    await loadAllData(false);
+}
+
+// 2. Modifier la date/heure d'ouverture de billetterie d'une séance
+async function updateSeanceOpening(seanceId, mode) {
+    let newIso = null;
+    if (mode === 'now') {
+        newIso = new Date().toISOString();
+    } else {
+        const input = document.getElementById(`open-input-${seanceId}`);
+        if (!input || !input.value) return alert('Choisis une date et heure valide.');
+        newIso = new Date(input.value).toISOString();
+    }
+    await sb.from('seances').update({ ouverture_billetterie: newIso }).eq('id', seanceId);
+    await loadAllData(false);
+}
+
+// 3. Bloquer ou libérer temporairement des places sur une catégorie
+async function adjustCategoryBlock(catId, currentRestantes, currentBloquees) {
+    const action = prompt(
+        `Gestion des places sur cette catégorie :\n` +
+        `• Places disponibles actuelles : ${currentRestantes}\n` +
+        `• Places déjà bloquées temporairement : ${currentBloquees}\n\n` +
+        `Entrez un nombre POSITIF pour bloquer des places (ex: 10)\n` +
+        `Ou un nombre NÉGATIF pour débloquer des places (ex: -5) :`
+    );
+    if (action === null) return;
+    const delta = parseInt(action, 10);
+    if (isNaN(delta) || delta === 0) return;
+
+    if (delta > 0 && delta > currentRestantes) {
+        return alert(`Impossible de bloquer ${delta} places (seulement ${currentRestantes} disponibles).`);
+    }
+    if (delta < 0 && Math.abs(delta) > currentBloquees) {
+        return alert(`Impossible de libérer ${Math.abs(delta)} places (seulement ${currentBloquees} bloquées).`);
+    }
+
+    await sb.from('seance_categories').update({
+        places_restantes: currentRestantes - delta,
+        places_bloquees: currentBloquees + delta
+    }).eq('id', catId);
+
+    await loadAllData(false);
+}
+
+// 4. Réservation Régie / Guichet (sans nom ni e-mail obligatoires)
+function openAdminBookingModal(preselectSeanceId = null) {
+    if (allSeances.length === 0) return alert('Crée d’abord au moins une séance.');
+    const selectS = document.getElementById('admin-book-seance');
+    selectS.innerHTML = allSeances.map(s => {
+        const d = new Date(s.date_heure).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return `<option value="${s.id}" ${s.id === preselectSeanceId ? 'selected' : ''}>${d}</option>`;
+    }).join('');
+
+    document.getElementById('admin-book-seats').value = '';
+    document.getElementById('admin-book-name').value = '';
+    document.getElementById('admin-book-email').value = '';
+    populateAdminBookingCategories();
+    document.getElementById('modal-admin-booking').classList.remove('hidden');
+}
+
+function populateAdminBookingCategories() {
+    const sId = document.getElementById('admin-book-seance').value;
+    const sObj = allSeances.find(s => s.id === sId);
+    const selectC = document.getElementById('admin-book-cat');
+    if (!sObj) return;
+    selectC.innerHTML = (sObj.seance_categories || []).map(c =>
+        `<option value="${c.id}">${c.nom} (${c.prix}€) — ${c.places_restantes} dispo</option>`
+    ).join('');
+}
+
+async function submitAdminBooking(e) {
+    e.preventDefault();
+    const seanceId = document.getElementById('admin-book-seance').value;
+    const catId = document.getElementById('admin-book-cat').value;
+    const rawSeats = document.getElementById('admin-book-seats').value.trim().toUpperCase();
+    const seatsArray = rawSeats ? rawSeats.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const qty = seatsArray.length > 0 ? seatsArray.length : parseInt(document.getElementById('admin-book-qty').value, 10);
+    const nom = document.getElementById('admin-book-name').value.trim();
+    const email = document.getElementById('admin-book-email').value.trim();
+
+    try {
+        const { data, error } = await sb.rpc('reserver_billets', {
+            p_seance_id: seanceId,
+            p_categorie_id: catId,
+            p_client_nom: nom || 'Invité Régie / Guichet',
+            p_client_email: email || 'regie@opera-vichy.fr',
+            p_quantite: qty,
+            p_sieges: seatsArray,
+            p_supplement_unitaire: 0,
+            p_code_promo: null,
+            p_is_admin: true
+        });
+
+        if (error) throw error;
+
+        closeModal('modal-admin-booking');
+        await loadAllData(false);
+        alert(`Places réservées en régie (Réf : ${data.reference}). Tu peux télécharger les billets depuis l'onglet Réservations !`);
+    } catch (err) {
+        alert('Erreur régie : ' + err.message);
+    }
+}
+
+// 5. Enregistrer le Mode Maintenance
+async function saveSiteSettings() {
+    const maintenance_mode = document.getElementById('toggle-maintenance-checkbox').checked;
+    const maintenance_message = document.getElementById('maintenance-message-input').value.trim();
+
+    const { error } = await sb.from('site_settings').update({
+        maintenance_mode,
+        maintenance_message,
+        updated_at: new Date().toISOString()
+    }).eq('id', 1);
+
+    if (error) return alert('Erreur : ' + error.message);
+    await loadAllData(false);
+    alert(maintenance_mode ? 'Mode Maintenance ACTIVÉ pour le public.' : 'Le site est de nouveau OUVERT au public.');
 }
 
 async function createPromoCode(e) {
@@ -1348,7 +1597,7 @@ async function deletePromoCode(id) {
 }
 
 function switchAdminTab(tab) {
-    ['seances', 'reservations', 'promos'].forEach(t => {
+    ['seances', 'reservations', 'promos', 'site'].forEach(t => {
         document.getElementById(`admin-tab-${t}`).classList.toggle('hidden', t !== tab);
         document.getElementById(`tab-btn-${t}`).className = t === tab
             ? 'pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair'
@@ -1377,6 +1626,11 @@ function renderAdminDashboard() {
     document.getElementById('kpi-restantes').textContent = totalRestantes;
     document.getElementById('kpi-ca').textContent = totalCA.toLocaleString('fr-FR') + ' €';
 
+    // Synchroniser les champs Maintenance
+    document.getElementById('toggle-maintenance-checkbox').checked = !!siteSettings.maintenance_mode;
+    document.getElementById('maintenance-message-input').value = siteSettings.maintenance_message || '';
+
+    // Liste admin des séances avec contrôle ouverture, complet & blocage places
     const list = document.getElementById('admin-tab-seances');
     if (allSeances.length === 0) {
         list.innerHTML = `<p class="text-sm text-ivoire/60">Aucune séance créée pour le moment.</p>`;
@@ -1384,32 +1638,69 @@ function renderAdminDashboard() {
         list.innerHTML = allSeances.map(s => {
             const d = new Date(s.date_heure);
             const cats = (s.seance_categories || []).sort((a, b) => b.prix - a.prix);
+            const isComplet = s.statut === 'complet';
+            const isOpen = isSessionOpenForPublic(s);
+
+            const openValForInput = s.ouverture_billetterie
+                ? new Date(new Date(s.ouverture_billetterie).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+                : '';
+
             return `
-                <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-bold text-ivoire capitalize">${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                <div class="bg-veloursClair/85 art-nouveau-border rounded-2xl p-5 space-y-4">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-or/15 pb-3.5">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <span class="font-bold text-base text-ivoire capitalize">${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                            ${isComplet
+                                ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/25 text-red-300 border border-red-500/40">COMPLET</span>`
+                                : (isOpen
+                                    ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Billetterie Ouverte</span>`
+                                    : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Compte à rebours actif</span>`)
+                            }
                         </div>
-                        <div class="flex flex-wrap gap-2.5 mt-2.5">
-                            ${cats.map(c => `
-                                <div class="text-xs bg-velours px-3 py-1.5 rounded-lg border border-or/20 flex items-center gap-2">
-                                    <span class="w-2 h-2 rounded-full" style="background:${c.couleur}"></span>
-                                    <span>${c.nom} (${c.prix}€) :</span>
-                                    <strong class="text-orClair">${c.places_restantes}/${c.quota_total}</strong>
-                                </div>
-                            `).join('')}
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button onclick="openAdminBookingModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-or/20 hover:bg-or/30 text-orClair border border-or/40 text-xs font-semibold">
+                                + Réserver / Bloquer
+                            </button>
+                            <button onclick="toggleSeanceStatus('${s.id}', '${s.statut}')" class="px-3 py-1.5 rounded-lg ${isComplet ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : 'bg-amber-950/70 text-amber-300 border-amber-500/40'} border text-xs font-semibold">
+                                ${isComplet ? 'Rouvrir la vente' : 'Passer en Complet'}
+                            </button>
+                            <button onclick="deleteSeance('${s.id}')" class="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-500/30 text-xs flex items-center gap-1">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Supprimer
+                            </button>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 self-end lg:self-center">
-                        <button onclick="deleteSeance('${s.id}')" class="px-3 py-2 rounded-lg bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-500/30 text-xs flex items-center gap-1.5">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Supprimer
-                        </button>
+
+                    <!-- Réglage ouverture billetterie -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-velours/70 px-3.5 py-2.5 rounded-xl border border-or/15 text-xs">
+                        <span class="text-ivoire/75">Ouverture des ventes : <strong class="text-orClair">${s.ouverture_billetterie ? new Date(s.ouverture_billetterie).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Immédiate'}</strong></span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="datetime-local" id="open-input-${s.id}" value="${openValForInput}" class="bg-veloursClair border border-or/30 rounded-lg px-2.5 py-1 text-xs text-ivoire">
+                            <button onclick="updateSeanceOpening('${s.id}', 'custom')" class="px-2.5 py-1 rounded-lg bg-or/20 text-orClair border border-or/40 hover:bg-or/30 font-semibold">Appliquer</button>
+                            ${!isOpen ? `<button onclick="updateSeanceOpening('${s.id}', 'now')" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-semibold">Ouvrir maintenant</button>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- Catégories & Blocage temporaire -->
+                    <div class="flex flex-wrap gap-2.5">
+                        ${cats.map(c => `
+                            <div class="text-xs bg-velours px-3 py-2 rounded-xl border border-or/25 flex items-center gap-2.5">
+                                <span class="w-2.5 h-2.5 rounded-full" style="background:${c.couleur}"></span>
+                                <span>${c.nom} (${c.prix}€) :</span>
+                                <strong class="text-orClair">${c.places_restantes}/${c.quota_total}</strong>
+                                ${c.places_bloquees > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">${c.places_bloquees} bloquée(s)</span>` : ''}
+                                <button onclick="adjustCategoryBlock('${c.id}', ${c.places_restantes}, ${c.places_bloquees || 0})" title="Bloquer ou libérer temporairement des places" class="ml-1 px-2 py-0.5 rounded bg-white/10 hover:bg-or/30 text-[10px] text-orClair">
+                                    Bloquer/Libérer
+                                </button>
+                            </div>
+                        `).join('')}
                     </div>
                 </div>
             `;
         }).join('');
     }
 
+    // Tableau des réservations
     const tbody = document.getElementById('admin-reservations-body');
     tbody.innerHTML = allReservations.map(r => {
         const siegesInfo = (r.sieges && r.sieges.length > 0)
@@ -1432,6 +1723,11 @@ function renderAdminDashboard() {
                 </td>
                 <td class="p-4 font-bold">${r.quantite}</td>
                 <td class="p-4 font-bold text-emerald-400">${Number(r.montant_total).toFixed(2)} €</td>
+                <td class="p-4">
+                    <button onclick="reopenTicketPdf('${r.id}')" class="px-2.5 py-1 rounded-lg bg-or/20 text-orClair border border-or/40 text-xs hover:bg-or/30">
+                        Billets PDF
+                    </button>
+                </td>
             </tr>
         `;
     }).join('');
