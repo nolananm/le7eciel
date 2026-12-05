@@ -4,7 +4,7 @@
 const SUPABASE_URL = 'https://tsvszkwrvempllfgbqpp.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_KnvrnprKiIvtoQmMJI9r5Q_dEAbOnZ-';
 const ADMIN_PIN = '2026';
-const SEAT_CHOICE_FEE = 3.00; // Supplément +3€ pour choisir sa place sur le plan
+const SEAT_CHOICE_FEE = 3.00; // +3€ par billet pour le choix sur plan
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -15,50 +15,45 @@ let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
 
-// État du plan de salle
+// État du placement
 let seatSelectionMode = 'auto'; // 'auto' ou 'map'
-let selectedSeats = []; // Liste d'objets { id, catIndex, catObj }
-
-// Architecture du plan de l'Opéra de Vichy (par rangée et zone)
-// catIndex : 0 = Carré Or, 1 = Catégorie 1, 2 = Catégorie 2, 3 = Catégorie 3
-const OPERA_LAYOUT = [
-    {
-        section: 'ORCHESTRE',
-        rows: [
-            { label: 'A', seats: 12, catIndex: 0 },
-            { label: 'B', seats: 14, catIndex: 0 },
-            { label: 'C', seats: 14, catIndex: 0 },
-            { label: 'D', seats: 16, catIndex: 1 },
-            { label: 'E', seats: 16, catIndex: 1 },
-            { label: 'F', seats: 16, catIndex: 1 }
-        ]
-    },
-    {
-        section: '1ER BALCON',
-        rows: [
-            { label: '1B-A', seats: 14, catIndex: 0 },
-            { label: '1B-B', seats: 16, catIndex: 1 },
-            { label: '1B-C', seats: 16, catIndex: 2 }
-        ]
-    },
-    {
-        section: '2E BALCON',
-        rows: [
-            { label: '2B-A', seats: 16, catIndex: 2 },
-            { label: '2B-B', seats: 16, catIndex: 3 },
-            { label: '2B-C', seats: 14, catIndex: 3 }
-        ]
-    }
-];
+let selectedSeats = []; // [{ id, zoneLabel, catId, catObj }]
 
 // =========================================================
-// INITIALISATION
+// INITIALISATION & ÉCOUTE DE LA FENÊTRE PLAN DE SALLE
 // =========================================================
 document.addEventListener('DOMContentLoaded', async () => {
     lucide.createIcons();
     initDefaultCategoryRows();
     await loadAllData();
 });
+
+// Réception directe via postMessage depuis plan-salle.html
+window.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'SEATS_SELECTED') {
+        applySelectedSeatsFromMap(event.data.seanceId, event.data.seats);
+    }
+});
+
+// Secours via localStorage si l'onglet a été ouvert indépendamment
+window.addEventListener('storage', (event) => {
+    if (event.key === 'le7eciel_selected_seats' && event.newValue) {
+        try {
+            const payload = JSON.parse(event.newValue);
+            applySelectedSeatsFromMap(payload.seanceId, payload.seats);
+        } catch (e) {
+            console.error(e);
+        }
+    }
+});
+
+function applySelectedSeatsFromMap(seanceId, seats) {
+    if (!selectedSeance || selectedSeance.id !== seanceId) return;
+    selectedSeats = seats || [];
+    setSeatSelectionMode('map');
+    updateSelectedSeatsUI();
+    updateBookingTotal();
+}
 
 async function loadAllData() {
     try {
@@ -82,12 +77,6 @@ async function loadAllData() {
         renderAdminDashboard();
     } catch (e) {
         console.error('Erreur Supabase:', e);
-        document.getElementById('public-seances-grid').innerHTML = `
-            <div class="col-span-full bg-red-950/50 border border-red-500/40 rounded-2xl p-6 text-center">
-                <p class="text-red-200 font-semibold">Connexion à la billetterie en attente de configuration.</p>
-                <p class="text-xs text-red-300/80 mt-1">Vérifie que tu as bien exécuté le script SQL dans Supabase.</p>
-            </div>
-        `;
     }
 }
 
@@ -238,7 +227,7 @@ function renderPublicSeances() {
 }
 
 // =========================================================
-// MODALE RÉSERVATION & PLAN DE SALLE INTERACTIF
+// MODALE RÉSERVATION & OUVERTURE FENÊTRE PLAN DE SALLE
 // =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
@@ -257,7 +246,6 @@ function openBookingModal(seanceId) {
     const cats = (selectedSeance.seance_categories || []).sort((a, b) => b.prix - a.prix);
     const container = document.getElementById('booking-categories-list');
 
-    // Liste des catégories (sans afficher le nombre de places restantes)
     container.innerHTML = cats.map((c, idx) => {
         const disabled = c.places_restantes <= 0;
         return `
@@ -280,13 +268,37 @@ function openBookingModal(seanceId) {
     const firstAvailable = container.querySelector('input[type="radio"]:not(:disabled)');
     if (firstAvailable) firstAvailable.checked = true;
 
-    // Générer le plan de salle pour cette séance
-    buildInteractiveSeatMap(cats);
-
-    // Par défaut : Placement automatique
     setSeatSelectionMode('auto');
     document.getElementById('modal-booking').classList.remove('hidden');
     lucide.createIcons();
+}
+
+function openExternalSeatMap() {
+    if (!selectedSeance) return;
+    setSeatSelectionMode('map');
+
+    // Sauvegarder la sélection actuelle pour que la fenêtre du plan puisse la pré-cocher
+    localStorage.setItem('le7eciel_current_draft', JSON.stringify({
+        seanceId: selectedSeance.id,
+        seats: selectedSeats
+    }));
+
+    const url = `plan-salle.html?seance=${encodeURIComponent(selectedSeance.id)}`;
+    const width = Math.min(1280, window.screen.availWidth - 40);
+    const height = Math.min(860, window.screen.availHeight - 40);
+    const left = Math.round((window.screen.availWidth - width) / 2);
+    const top = Math.round((window.screen.availHeight - height) / 2);
+
+    const popup = window.open(
+        url,
+        'PlanSalleOperaVichy',
+        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+    );
+
+    if (!popup) {
+        // Si le navigateur bloque les popups, ouvrir dans un nouvel onglet classique
+        window.open(url, '_blank');
+    }
 }
 
 function setSeatSelectionMode(mode) {
@@ -298,134 +310,32 @@ function setSeatSelectionMode(mode) {
 
     if (mode === 'auto') {
         btnAuto.className = 'p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition';
-        btnMap.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/50 hover:border-or/70 text-left transition';
+        btnMap.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/60 hover:border-or text-left transition group';
         zoneAuto.classList.remove('hidden');
         zoneMap.classList.add('hidden');
     } else {
-        btnMap.className = 'p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition';
-        btnAuto.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/50 hover:border-or/70 text-left transition';
+        btnMap.className = 'p-3.5 rounded-2xl border-2 border-or bg-velours text-left transition group';
+        btnAuto.className = 'p-3.5 rounded-2xl border border-or/30 bg-velours/60 hover:border-or text-left transition';
         zoneMap.classList.remove('hidden');
         zoneAuto.classList.add('hidden');
+        updateSelectedSeatsUI();
     }
-    updateBookingTotal();
-}
-
-function buildInteractiveSeatMap(cats) {
-    // 1. Légende
-    const legend = document.getElementById('map-legend');
-    legend.innerHTML = cats.map(c => `
-        <span class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-sm inline-block" style="background:${c.couleur}"></span>
-            <span class="text-ivoire font-medium">${c.nom}</span>
-            <span class="text-orClair">(${Number(c.prix).toFixed(0)}€)</span>
-        </span>
-    `).join('') + `
-        <span class="flex items-center gap-1.5 ml-2 pl-2 border-l border-or/20">
-            <span class="w-3 h-3 rounded-sm inline-block bg-white/15 border border-white/20"></span>
-            <span class="text-ivoire/50">Occupé</span>
-        </span>
-    `;
-
-    // 2. Récupérer tous les fauteuils déjà réservés pour cette séance
-    const occupiedSeats = new Set();
-    allReservations
-        .filter(r => r.seance_id === selectedSeance.id && Array.isArray(r.sieges))
-        .forEach(r => r.sieges.forEach(s => occupiedSeats.add(s)));
-
-    // 3. Construire les rangées de fauteuils
-    const chart = document.getElementById('opera-seating-chart');
-    chart.innerHTML = OPERA_LAYOUT.map(block => {
-        const rowsHtml = block.rows.map(row => {
-            // Associer la catégorie (ou la dernière disponible si moins de 4 catégories créées)
-            const catObj = cats[Math.min(row.catIndex, cats.length - 1)];
-            const isCatSoldOut = !catObj || catObj.places_restantes <= 0;
-
-            let seatsHtml = '';
-            for (let i = 1; i <= row.seats; i++) {
-                // Allée centrale au milieu de chaque rangée
-                if (i === Math.floor(row.seats / 2) + 1) {
-                    seatsHtml += `<div class="w-4"></div>`;
-                }
-                const seatId = `${row.label}${i}`;
-                const isTaken = occupiedSeats.has(seatId) || isCatSoldOut;
-
-                if (isTaken) {
-                    seatsHtml += `
-                        <button type="button" disabled title="${seatId} — Indisponible"
-                            class="seat-btn w-6 h-6 text-[9px] bg-white/10 text-white/25 border border-white/10 cursor-not-allowed flex items-center justify-center">
-                            ✕
-                        </button>
-                    `;
-                } else {
-                    seatsHtml += `
-                        <button type="button" 
-                            data-seat="${seatId}"
-                            data-cat-id="${catObj.id}"
-                            onclick="toggleSeatSelection('${seatId}', '${catObj.id}')"
-                            title="Fauteuil ${seatId} • ${catObj.nom} (${Number(catObj.prix).toFixed(0)}€ + 3€ choix)"
-                            style="background-color: ${catObj.couleur}33; border: 1px solid ${catObj.couleur}; color: #FAF6EE;"
-                            class="seat-btn w-6 h-6 text-[9px] font-semibold flex items-center justify-center">
-                            ${i}
-                        </button>
-                    `;
-                }
-            }
-
-            return `
-                <div class="flex items-center gap-2">
-                    <span class="w-9 text-right text-[10px] font-mono text-orClair/70">${row.label}</span>
-                    <div class="flex items-center gap-1">${seatsHtml}</div>
-                    <span class="w-9 text-left text-[10px] font-mono text-orClair/70">${row.label}</span>
-                </div>
-            `;
-        }).join('');
-
-        return `
-            <div class="w-full flex flex-col items-center">
-                <div class="text-[10px] uppercase tracking-[0.25em] text-or/80 mb-2 font-semibold">${block.section}</div>
-                <div class="space-y-1.5 flex flex-col items-center">${rowsHtml}</div>
-            </div>
-        `;
-    }).join('');
-
-    updateSelectedSeatsUI();
-}
-
-function toggleSeatSelection(seatId, catId) {
-    const existingIdx = selectedSeats.findIndex(s => s.id === seatId);
-    const btn = document.querySelector(`button[data-seat="${seatId}"]`);
-
-    if (existingIdx > -1) {
-        selectedSeats.splice(existingIdx, 1);
-        btn.classList.remove('seat-selected');
-    } else {
-        if (selectedSeats.length >= 10) {
-            return alert('Vous pouvez sélectionner au maximum 10 fauteuils par commande.');
-        }
-        const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
-        // Vérifier qu'on ne dépasse pas le quota interne de la catégorie
-        const sameCatCount = selectedSeats.filter(s => s.catId === catId).length;
-        if (sameCatCount >= catObj.places_restantes) {
-            return alert('Plus de disponibilité supplémentaire dans cette catégorie.');
-        }
-
-        selectedSeats.push({ id: seatId, catId, catObj });
-        btn.classList.add('seat-selected');
-    }
-
-    updateSelectedSeatsUI();
     updateBookingTotal();
 }
 
 function updateSelectedSeatsUI() {
     const display = document.getElementById('selected-seats-display');
     if (selectedSeats.length === 0) {
-        display.textContent = 'Aucun fauteuil sélectionné (cliquez sur le plan)';
+        display.innerHTML = `<span class="text-ivoire/60 italic">Aucun fauteuil validé pour l'instant. Cliquez sur « Modifier sur le plan » pour choisir vos places.</span>`;
     } else {
-        display.innerHTML = selectedSeats
-            .map(s => `<span class="inline-block bg-or/20 border border-or/50 text-orClair px-2 py-0.5 rounded mr-1.5 mb-1">${s.id} (${s.catObj.nom})</span>`)
-            .join('');
+        display.innerHTML = `<div class="flex flex-wrap gap-1.5 mt-1">` + selectedSeats
+            .map(s => `<span class="inline-flex items-center gap-1.5 bg-or/20 border border-or/50 text-orClair px-2.5 py-1 rounded-lg text-xs font-semibold">
+                <span class="w-2 h-2 rounded-full" style="background:${s.catObj.couleur}"></span>
+                ${s.zoneLabel} • <strong>${s.id}</strong> (${s.catObj.nom} - ${Number(s.catObj.prix).toFixed(0)}€ + 3€)
+            </span>`)
+            .join('') + `</div>`;
     }
+    lucide.createIcons();
 }
 
 function updateBookingTotal() {
@@ -503,16 +413,14 @@ async function submitBooking(e) {
             btn.textContent = 'Confirmer la réservation';
         }
     } else {
-        // Mode Plan de salle (+3€ par place)
         if (selectedSeats.length === 0) {
-            return alert('Veuillez sélectionner au moins un fauteuil sur le plan de la salle.');
+            return alert('Veuillez sélectionner au moins un fauteuil sur le plan de salle.');
         }
 
         btn.disabled = true;
         btn.textContent = 'Réservation des fauteuils...';
 
         try {
-            // Regrouper les fauteuils par catégorie pour décrémenter chaque quota proprement
             const byCat = {};
             selectedSeats.forEach(s => {
                 if (!byCat[s.catId]) byCat[s.catId] = [];
@@ -537,7 +445,7 @@ async function submitBooking(e) {
                 grandTotal += Number(data.montant_total);
             }
 
-            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.catObj.nom})`).join(', ');
+            const seatsSummary = selectedSeats.map(s => `${s.id} (${s.zoneLabel} - ${s.catObj.nom})`).join(', ');
             showBookingConfirmation(
                 refs,
                 nom,
@@ -589,10 +497,10 @@ function setCreationMode(mode) {
 
 function initDefaultCategoryRows() {
     const defaults = [
-        { nom: 'Carré Or', zone: 'Orchestre Central & 1er Balcon Face', prix: 75, quota: 120, couleur: '#D4AF37' },
+        { nom: 'Carré Or', zone: 'Orchestre Central & Loges d’Honneur', prix: 75, quota: 120, couleur: '#D4AF37' },
         { nom: 'Catégorie 1', zone: 'Orchestre & 1er Balcon', prix: 58, quota: 250, couleur: '#E57373' },
         { nom: 'Catégorie 2', zone: '1er & 2e Balcon', prix: 42, quota: 300, couleur: '#64B5F6' },
-        { nom: 'Catégorie 3', zone: '2e Balcon Haut', prix: 28, quota: 180, couleur: '#81C784' }
+        { nom: 'Catégorie 3', zone: '2e Balcon & Corbeilles', prix: 28, quota: 180, couleur: '#81C784' }
     ];
     const container = document.getElementById('bulk-categories-container');
     container.innerHTML = '';
