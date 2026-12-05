@@ -4,7 +4,7 @@
 const SUPABASE_URL = 'https://tsvszkwrvempllfgbqpp.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_KnvrnprKiIvtoQmMJI9r5Q_dEAbOnZ-';
 const ADMIN_PIN = '2026';
-const SEAT_CHOICE_FEE = 3.00; // +3€ par billet pour le choix sur plan
+const SEAT_CHOICE_FEE = 3.00;
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -16,10 +16,11 @@ let selectedSeance = null;
 let creationMode = 'single';
 let isAdminUnlocked = false;
 
-// État du placement & code promo actif
+// État du placement, promo & billet courant pour PDF
 let seatSelectionMode = 'auto';
 let selectedSeats = [];
 let activePromo = null;
+let currentTicketData = null;
 
 // =========================================================
 // INITIALISATION & ÉCOUTE DE LA FENÊTRE PLAN DE SALLE
@@ -131,7 +132,7 @@ function closeModal(id) {
 }
 
 // =========================================================
-// AFFICHAGE PUBLIC (CARTES HARMONISÉES)
+// AFFICHAGE PUBLIC
 // =========================================================
 function populateMonthFilter() {
     const select = document.getElementById('filter-month');
@@ -234,7 +235,7 @@ function renderPublicSeances() {
 }
 
 // =========================================================
-// MODALE RÉSERVATION, CODES PROMO & E-BILLET QR CODE
+// MODALE RÉSERVATION, CODES PROMO & E-BILLET PDF
 // =========================================================
 function openBookingModal(seanceId) {
     selectedSeance = allSeances.find(s => s.id === seanceId);
@@ -449,14 +450,16 @@ async function submitBooking(e) {
             if (error) throw error;
 
             const catObj = selectedSeance.seance_categories.find(c => c.id === catId);
-            showBookingConfirmation(
-                [data.reference],
+            showBookingConfirmation({
+                reference: data.reference,
                 nom,
-                selectedSeance.date_heure,
-                `${catObj.nom} (${catObj.zone}) — Placement libre`,
+                dateIso: selectedSeance.date_heure,
+                titreSeance: selectedSeance.titre_special,
+                categorieLabel: `${catObj.nom} (${catObj.zone})`,
+                placementTexte: 'Placement libre en salle',
                 qty,
-                data.montant_total
-            );
+                total: data.montant_total
+            });
             await loadAllData();
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation.');
@@ -500,15 +503,19 @@ async function submitBooking(e) {
                 grandTotal += Number(data.montant_total);
             }
 
+            const uniqueCats = [...new Set(selectedSeats.map(s => s.catObj.nom))].join(' / ');
             const seatsSummary = selectedSeats.map(s => `${s.id} (${s.zoneLabel})`).join(', ');
-            showBookingConfirmation(
-                refs,
+
+            showBookingConfirmation({
+                reference: refs.join(' / '),
                 nom,
-                selectedSeance.date_heure,
-                `Fauteuils : <strong>${seatsSummary}</strong>`,
-                selectedSeats.length,
-                grandTotal
-            );
+                dateIso: selectedSeance.date_heure,
+                titreSeance: selectedSeance.titre_special,
+                categorieLabel: uniqueCats,
+                placementTexte: `Fauteuils : ${seatsSummary}`,
+                qty: selectedSeats.length,
+                total: grandTotal
+            });
             await loadAllData();
         } catch (err) {
             alert(err.message || 'Erreur lors de la réservation des fauteuils.');
@@ -519,30 +526,173 @@ async function submitBooking(e) {
     }
 }
 
-function showBookingConfirmation(refs, nom, dateIso, placementHtml, qty, total) {
-    const mainRef = refs.join(' / ');
-    document.getElementById('ticket-ref').textContent = mainRef;
+function showBookingConfirmation(ticketObj) {
+    currentTicketData = ticketObj;
+
+    document.getElementById('ticket-ref').textContent = ticketObj.reference;
     document.getElementById('ticket-details').innerHTML = `
-        <div><span class="text-ivoire/55 text-xs block">Spectateur</span><strong>${nom}</strong></div>
-        <div><span class="text-ivoire/55 text-xs block">Représentation</span><strong class="capitalize">${new Date(dateIso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></div>
-        <div><span class="text-ivoire/55 text-xs block">Placement</span>${placementHtml}</div>
-        <div><span class="text-ivoire/55 text-xs block">Validité & Montant</span><strong>${qty} billet(s)</strong> — <span class="text-or font-bold">${Number(total).toFixed(2)} €</span></div>
+        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Spectateur</span><strong class="text-ivoire text-base">${ticketObj.nom}</strong></div>
+        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Représentation</span><strong class="text-ivoire capitalize">${new Date(ticketObj.dateIso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></div>
+        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Catégorie & Placement</span><strong class="text-or">${ticketObj.categorieLabel}</strong><span class="block text-xs text-ivoire/85 mt-0.5">${ticketObj.placementTexte}</span></div>
+        <div><span class="text-orClair/60 text-[11px] uppercase tracking-wider block">Validité</span><strong class="text-ivoire">${ticketObj.qty} entrée(s)</strong> — <span class="text-or font-bold">${Number(ticketObj.total).toFixed(2)} € TTC</span></div>
     `;
 
-    // Générer le QR Code de contrôle d'accès
-    const qrContainer = document.getElementById('ticket-qrcode');
-    qrContainer.innerHTML = '';
-    new QRCode(qrContainer, {
-        text: `OPERA-VICHY|LE7ECIEL|${mainRef}|${nom}|QTE:${qty}`,
-        width: 105,
-        height: 105,
-        colorDark: '#160409',
-        colorLight: '#ffffff'
+    // Génération immédiate du QR Code sur le Canvas (fiable à 100%)
+    const canvas = document.getElementById('ticket-qr-canvas');
+    new QRious({
+        element: canvas,
+        value: `OPERA-VICHY|LE7ECIEL|${ticketObj.reference}|${ticketObj.nom}|QTE:${ticketObj.qty}`,
+        size: 110,
+        background: '#ffffff',
+        foreground: '#160409',
+        level: 'H'
     });
 
     document.getElementById('booking-step-form').classList.add('hidden');
     document.getElementById('booking-step-success').classList.remove('hidden');
     lucide.createIcons();
+}
+
+// =========================================================
+// GÉNÉRATION D'UN VRAI E-BILLET PDF (1 SEULE PAGE COULEUR)
+// =========================================================
+function downloadTicketPDF() {
+    if (!currentTicketData) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+    });
+
+    // Helper pour éviter les caractères spéciaux non supportés par la police standard PDF
+    const cleanText = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    const t = currentTicketData;
+    const dateFormatted = new Date(t.dateIso).toLocaleString('fr-FR', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+
+    // 1. Fond léger crème ivoire sur la page A4
+    doc.setFillColor(250, 246, 238);
+    doc.rect(0, 0, 210, 297, 'F');
+
+    // 2. Carte Billet principale en haut (x=15, y=18, w=180, h=118)
+    doc.setFillColor(24, 5, 10); // Velours bordeaux profond
+    doc.roundedRect(15, 18, 180, 118, 5, 5, 'F');
+
+    // Double bordure dorée Art Nouveau
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(1.2);
+    doc.roundedRect(15, 18, 180, 118, 5, 5, 'S');
+    doc.setLineWidth(0.3);
+    doc.roundedRect(18, 21, 174, 112, 3, 3, 'S');
+
+    // 3. Bandeau supérieur Doré
+    doc.setFillColor(212, 175, 55);
+    doc.rect(18, 21, 174, 22, 'F');
+
+    doc.setTextColor(24, 5, 10);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text('LE 7EME CIEL', 24, 32);
+
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text('LA GRANDE COMEDIE MUSICALE  |  OPERA DE VICHY', 24, 38.5);
+
+    // Badge Référence en haut à droite
+    doc.setFillColor(24, 5, 10);
+    doc.roundedRect(138, 25, 48, 13, 3, 3, 'F');
+    doc.setTextColor(243, 229, 171);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(cleanText(t.reference), 162, 33.2, { align: 'center' });
+
+    // 4. Informations du spectacle & spectateur (Colonne gauche)
+    doc.setTextColor(212, 175, 55);
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SPECTATEUR', 24, 54);
+
+    doc.setTextColor(250, 246, 238);
+    doc.setFontSize(13);
+    doc.text(cleanText(t.nom).toUpperCase(), 24, 60.5);
+
+    doc.setTextColor(212, 175, 55);
+    doc.setFontSize(8);
+    doc.text('DATE & HEURE DE REPRESENTATION', 24, 71);
+
+    doc.setTextColor(250, 246, 238);
+    doc.setFontSize(11);
+    doc.text(cleanText(dateFormatted).toUpperCase(), 24, 77);
+
+    doc.setTextColor(212, 175, 55);
+    doc.setFontSize(8);
+    doc.text('CATEGORIE & PLACEMENT', 24, 88);
+
+    doc.setTextColor(243, 229, 171);
+    doc.setFontSize(11);
+    doc.text(cleanText(t.categorieLabel), 24, 94);
+
+    doc.setTextColor(250, 246, 238);
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'normal');
+    const placementLines = doc.splitTextToSize(cleanText(t.placementTexte), 110);
+    doc.text(placementLines, 24, 100);
+
+    // 5. Encadré blanc + QR Code haute définition (Colonne droite)
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(142, 48, 42, 42, 3, 3, 'F');
+
+    const qrCanvas = document.getElementById('ticket-qr-canvas');
+    if (qrCanvas) {
+        const qrDataUrl = qrCanvas.toDataURL('image/png');
+        doc.addImage(qrDataUrl, 'PNG', 145, 51, 36, 36);
+    }
+
+    doc.setTextColor(243, 229, 171);
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SCAN ENTREE SALLE', 163, 96, { align: 'center' });
+
+    doc.setTextColor(212, 175, 55);
+    doc.setFontSize(10);
+    doc.text(`${t.qty} BILLET(S) - ${Number(t.total).toFixed(2)} EUR`, 163, 104, { align: 'center' });
+
+    // 6. Ligne pointillée de souche & infos pratiques
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineDashPattern([2, 2], 0);
+    doc.line(18, 116, 192, 116);
+    doc.setLineDashPattern([], 0);
+
+    doc.setTextColor(243, 229, 171);
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text('OPERA DE VICHY - 1 Rue du Casino, 03200 Vichy', 24, 124.5);
+    doc.text('Ouverture des portes 45 min avant le spectacle', 186, 124.5, { align: 'right' });
+
+    // 7. Encadré consignes en bas de page (pour garder une unique page A4 équilibrée)
+    doc.setDrawColor(180, 150, 90);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(15, 146, 180, 42, 3, 3, 'S');
+
+    doc.setTextColor(40, 8, 17);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text('INFORMATIONS PRATIQUES & CONDITIONS D ACCES', 22, 155);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(70, 50, 55);
+    doc.text('- Ce E-Billet est personnel et muni d un QR Code unique controle a l entree de l Opera de Vichy.', 22, 163);
+    doc.text('- Vous pouvez presenter ce document imprime ou directement sur l ecran de votre smartphone.', 22, 169.5);
+    doc.text('- Tout retardataire ne pourra acceder a la salle qu a l entracte ou selon les consignes du personnel.', 22, 176);
+    doc.text('- Spectacle : ' + cleanText(t.titreSeance), 22, 182.5);
+
+    // Téléchargement direct du PDF
+    const safeRef = cleanText(t.reference).replace(/[^a-zA-Z0-9-]/g, '_');
+    doc.save(`E-Billet-Le7emeCiel-${safeRef}.pdf`);
 }
 
 // =========================================================
@@ -583,7 +733,7 @@ function searchMyTickets(e) {
                     <div class="text-orClair">${siegesStr}</div>
                 </div>
                 <button onclick="reopenTicketPdf('${r.id}')" class="btn-gold px-4 py-2 rounded-xl font-bold text-xs shrink-0">
-                    Afficher E-Billet
+                    Voir & Télécharger PDF
                 </button>
             </div>
         `;
@@ -595,18 +745,20 @@ function reopenTicketPdf(resId) {
     if (!r) return;
     closeModal('modal-mytickets');
 
-    const placementHtml = (r.sieges && r.sieges.length > 0)
-        ? `Fauteuils : <strong>${r.sieges.join(', ')}</strong>`
-        : `${r.seance_categories ? r.seance_categories.nom : ''} — Placement libre`;
+    const placementTexte = (r.sieges && r.sieges.length > 0)
+        ? `Fauteuils : ${r.sieges.join(', ')}`
+        : 'Placement libre en salle';
 
-    showBookingConfirmation(
-        [r.reference],
-        r.client_nom,
-        r.seances ? r.seances.date_heure : new Date().toISOString(),
-        placementHtml,
-        r.quantite,
-        r.montant_total
-    );
+    showBookingConfirmation({
+        reference: r.reference,
+        nom: r.client_nom,
+        dateIso: r.seances ? r.seances.date_heure : new Date().toISOString(),
+        titreSeance: r.seances ? r.seances.titre_special : 'Représentation Officielle',
+        categorieLabel: r.seance_categories ? `${r.seance_categories.nom} (${r.seance_categories.zone})` : 'Billet Standard',
+        placementTexte: placementTexte,
+        qty: r.quantite,
+        total: r.montant_total
+    });
     document.getElementById('modal-booking').classList.remove('hidden');
 }
 
@@ -821,7 +973,6 @@ function renderAdminDashboard() {
     document.getElementById('kpi-restantes').textContent = totalRestantes;
     document.getElementById('kpi-ca').textContent = totalCA.toLocaleString('fr-FR') + ' €';
 
-    // Séances
     const list = document.getElementById('admin-tab-seances');
     if (allSeances.length === 0) {
         list.innerHTML = `<p class="text-sm text-ivoire/60">Aucune séance créée pour le moment.</p>`;
@@ -856,7 +1007,6 @@ function renderAdminDashboard() {
         }).join('');
     }
 
-    // Réservations
     const tbody = document.getElementById('admin-reservations-body');
     tbody.innerHTML = allReservations.map(r => {
         const siegesInfo = (r.sieges && r.sieges.length > 0)
@@ -883,7 +1033,6 @@ function renderAdminDashboard() {
         `;
     }).join('');
 
-    // Codes promo
     const promosList = document.getElementById('admin-promos-list');
     promosList.innerHTML = allPromos.map(p => `
         <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-4 flex items-center justify-between">
