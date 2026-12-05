@@ -6,7 +6,7 @@
     <title>Le 7ème Ciel — La Grande Comédie Musicale | Opéra de Vichy</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -18,11 +18,13 @@
             theme: {
                 extend: {
                     colors: {
-                        velours: '#160409',
-                        veloursClair: '#280811',
-                        veloursCard: '#21060E',
+                        velours: '#16040A',
+                        veloursClair: '#2B0814',
+                        veloursCard: '#220610',
+                        rubis: '#8B1538',
                         or: '#D4AF37',
-                        orClair: '#F3E5AB',
+                        orClair: '#F7E7B4',
+                        emeraude: '#10B981',
                         ivoire: '#FAF6EE',
                     },
                     fontFamily: {
@@ -36,66 +38,104 @@
     </script>
     <style>
         body {
-            background-color: #160409;
+            background-color: #16040A;
             color: #FAF6EE;
             overflow-x: hidden;
             background-image: 
-                radial-gradient(ellipse 80% 50% at 50% -10%, rgba(212, 175, 55, 0.22) 0%, transparent 70%),
-                radial-gradient(circle at 85% 75%, rgba(139, 0, 35, 0.25) 0%, transparent 55%);
+                radial-gradient(ellipse 90% 55% at 50% -10%, rgba(212, 175, 55, 0.28) 0%, transparent 70%),
+                radial-gradient(circle at 12% 35%, rgba(139, 21, 56, 0.35) 0%, transparent 50%),
+                radial-gradient(circle at 88% 75%, rgba(180, 83, 9, 0.22) 0%, transparent 55%);
         }
         .art-nouveau-border {
-            border: 1px solid rgba(212, 175, 55, 0.32);
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 0 18px rgba(212, 175, 55, 0.06);
+            border: 1px solid rgba(212, 175, 55, 0.38);
+            box-shadow: 0 15px 38px rgba(0, 0, 0, 0.6), inset 0 0 22px rgba(212, 175, 55, 0.08);
         }
         .gold-gradient-text {
-            background: linear-gradient(135deg, #F8EBC1 0%, #D4AF37 50%, #A87E18 100%);
+            background: linear-gradient(135deg, #FFF3CC 0%, #E5C158 45%, #B8860B 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
         .btn-gold {
-            background: linear-gradient(135deg, #D4AF37 0%, #B58E22 100%);
-            color: #160409;
+            background: linear-gradient(135deg, #E5C158 0%, #C59B27 55%, #A67C15 100%);
+            color: #16040A;
             transition: all 0.25s ease;
         }
         .btn-gold:hover:not(:disabled) {
             transform: translateY(-2px);
-            box-shadow: 0 8px 24px rgba(212, 175, 55, 0.42);
+            box-shadow: 0 10px 28px rgba(212, 175, 55, 0.5);
         }
         .sparkles {
-            background-image: radial-gradient(#F3E5AB 1px, transparent 1px), radial-gradient(#D4AF37 1px, transparent 1px);
-            background-size: 70px 70px;
-            background-position: 0 0, 35px 35px;
-            opacity: 0.06;
+            background-image: radial-gradient(#F7E7B4 1.2px, transparent 1.2px), radial-gradient(#D4AF37 1px, transparent 1px);
+            background-size: 64px 64px;
+            background-position: 0 0, 32px 32px;
+            opacity: 0.08;
+        }
+        .curtain-pattern {
+            background: repeating-linear-gradient(
+                90deg,
+                rgba(139, 21, 56, 0.25) 0px,
+                rgba(43, 8, 20, 0.5) 28px,
+                rgba(139, 21, 56, 0.25) 56px
+            );
         }
     </style>
 </head>
 <body class="min-h-screen flex flex-col font-sans relative selection:bg-or selection:text-velours">
     <div class="fixed inset-0 sparkles pointer-events-none"></div>
 
+    <!-- ========================================== -->
+    <!-- ÉCRAN DE MAINTENANCE (SI ACTIVÉ EN RÉGIE)  -->
+    <!-- ========================================== -->
+    <div id="maintenance-overlay" class="hidden fixed inset-0 z-50 bg-velours curtain-pattern backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-xl bg-veloursClair/95 art-nouveau-border rounded-3xl p-8 sm:p-12 shadow-2xl">
+            <div class="w-16 h-16 rounded-full border-2 border-or bg-velours flex items-center justify-center mx-auto mb-5 shadow-[0_0_25px_rgba(212,175,55,0.4)]">
+                <i data-lucide="sparkles" class="w-8 h-8 text-or"></i>
+            </div>
+            <span class="text-xs uppercase tracking-[0.3em] text-or font-bold">Opéra de Vichy</span>
+            <h1 class="font-titre text-3xl sm:text-4xl gold-gradient-text mt-2 mb-4">LE 7ÈME CIEL</h1>
+            <div class="inline-block px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold uppercase tracking-wider mb-4">
+                Billetterie momentanément fermée
+            </div>
+            <p id="maintenance-custom-text" class="font-theatre text-xl sm:text-2xl text-ivoire/90 leading-relaxed mb-8">
+                La billetterie de l’Opéra de Vichy fait peau neuve. Ouverture imminente des réservations !
+            </p>
+            <button onclick="openAdminGate()" class="text-xs text-orClair/60 hover:text-or underline flex items-center gap-1.5 mx-auto">
+                <i data-lucide="lock" class="w-3.5 h-3.5"></i> Accès Régie & Administration
+            </button>
+        </div>
+    </div>
+
     <!-- NAVIGATION -->
-    <nav class="sticky top-0 z-40 backdrop-blur-md bg-velours/90 border-b border-or/25">
+    <nav class="sticky top-0 z-40 backdrop-blur-md bg-velours/90 border-b border-or/30">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-2">
             <div class="flex items-center gap-3 cursor-pointer shrink-0" onclick="switchView('public')">
-                <div class="w-10 h-10 rounded-full border border-or flex items-center justify-center bg-veloursClair shadow-inner">
-                    <i data-lucide="sparkles" class="w-5 h-5 text-or"></i>
+                <div class="w-11 h-11 rounded-full border-2 border-or flex items-center justify-center bg-gradient-to-br from-rubis to-velours shadow-lg">
+                    <i data-lucide="sparkles" class="w-5 h-5 text-orClair"></i>
                 </div>
                 <div>
                     <span class="font-titre text-base sm:text-xl tracking-wider gold-gradient-text block leading-none">LE 7ÈME CIEL</span>
-                    <span class="text-[10px] sm:text-[11px] uppercase tracking-[0.25em] text-orClair/80 block mt-0.5">Opéra de Vichy</span>
+                    <span class="text-[10px] sm:text-[11px] uppercase tracking-[0.25em] text-orClair/85 block mt-0.5">Opéra de Vichy</span>
                 </div>
             </div>
 
+            <div class="hidden lg:flex items-center gap-6 text-xs uppercase tracking-widest text-ivoire/80 font-semibold">
+                <a href="#calendrier" onclick="switchView('public')" class="hover:text-or transition">Billetterie</a>
+                <a href="#spectacle" onclick="switchView('public')" class="hover:text-or transition">Le Spectacle</a>
+                <a href="#distribution" onclick="switchView('public')" class="hover:text-or transition">Actes & Musique</a>
+                <a href="#infos-opera" onclick="switchView('public')" class="hover:text-or transition">L'Opéra</a>
+            </div>
+
             <div class="flex items-center gap-1.5 sm:gap-3">
-                <button id="nav-public" onclick="switchView('public')" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium bg-or/20 text-orClair border border-or/40 transition">
+                <button id="nav-public" onclick="switchView('public')" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold bg-or/20 text-orClair border border-or/40 transition">
                     Billetterie
                 </button>
-                <button onclick="openMyTicketsModal()" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/80 hover:text-orClair border border-or/20 hover:border-or/50 flex items-center gap-1.5 transition">
+                <button onclick="openMyTicketsModal()" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-ivoire/90 hover:text-orClair bg-rubis/30 border border-or/30 hover:border-or flex items-center gap-1.5 transition">
                     <i data-lucide="qr-code" class="w-4 h-4 text-or"></i>
                     <span class="hidden md:inline">Mes Billets</span>
                 </button>
-                <button id="nav-admin" onclick="openAdminGate()" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-ivoire/75 hover:text-orClair border border-transparent hover:border-or/30 flex items-center gap-1.5 transition">
-                    <i data-lucide="sliders" class="w-4 h-4"></i>
-                    <span class="hidden sm:inline">Espace Gestion</span>
+                <button id="nav-admin" onclick="openAdminGate()" class="px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-ivoire/80 hover:text-orClair border border-transparent hover:border-or/40 flex items-center gap-1.5 transition">
+                    <i data-lucide="sliders" class="w-4 h-4 text-or"></i>
+                    <span class="hidden sm:inline">Régie</span>
                 </button>
             </div>
         </div>
@@ -105,41 +145,67 @@
     <!-- VUE 1 : BILLETTERIE PUBLIQUE               -->
     <!-- ========================================== -->
     <main id="view-public" class="flex-1 relative z-10">
-        <!-- HERO -->
-        <header class="pt-10 pb-12 sm:pt-14 sm:pb-14 px-4 sm:px-6 max-w-5xl mx-auto text-center">
-            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-or/40 bg-veloursClair/80 text-orClair text-[11px] sm:text-xs uppercase tracking-[0.2em] mb-5">
+        <!-- HERO BANNER ENRICHI & COLORÉ -->
+        <header class="pt-12 pb-14 sm:pt-16 sm:pb-16 px-4 sm:px-6 max-w-6xl mx-auto text-center relative">
+            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-or/50 bg-gradient-to-r from-rubis/60 via-veloursClair to-rubis/60 text-orClair text-[11px] sm:text-xs uppercase tracking-[0.22em] mb-6 shadow-lg">
                 <i data-lucide="star" class="w-3.5 h-3.5 text-or fill-or"></i>
-                <span>Saison Complète • Salle Art Nouveau 1901</span>
+                <span>Création Événement • Joyau Art Nouveau 1901</span>
             </div>
 
-            <h1 class="font-titre text-3xl sm:text-5xl md:text-6xl font-black tracking-wide gold-gradient-text leading-tight mb-4">
+            <h1 class="font-titre text-4xl sm:text-6xl md:text-7xl font-black tracking-wide gold-gradient-text leading-tight mb-4 drop-shadow-[0_6px_24px_rgba(0,0,0,0.8)]">
                 LE 7ÈME CIEL
             </h1>
 
-            <p class="font-theatre italic text-xl sm:text-2xl text-orClair/95 max-w-2xl mx-auto mb-6 leading-snug">
+            <p class="font-theatre italic text-2xl sm:text-3xl text-orClair max-w-2xl mx-auto mb-5 leading-snug">
                 « Quand les rideaux d'or s'ouvrent, les rêves prennent leur envol… »
             </p>
 
-            <div class="inline-flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-ivoire/80 bg-veloursClair/80 border border-or/30 rounded-2xl px-5 py-3">
-                <span class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-or"></i> Opéra de Vichy</span>
-                <span class="hidden sm:inline text-or/30">•</span>
-                <span class="flex items-center gap-1.5"><i data-lucide="clock" class="w-3.5 h-3.5 text-or"></i> Durée 2h20</span>
-                <span class="hidden sm:inline text-or/30">•</span>
-                <span class="flex items-center gap-1.5"><i data-lucide="music" class="w-3.5 h-3.5 text-or"></i> Orchestre Live</span>
-                <span class="hidden sm:inline text-or/30">•</span>
-                <span class="flex items-center gap-1.5"><i data-lucide="armchair" class="w-3.5 h-3.5 text-or"></i> Placement Libre ou sur Plan</span>
+            <p class="text-ivoire/80 max-w-2xl mx-auto text-sm sm:text-base leading-relaxed mb-8">
+                Plongez au cœur de la grande comédie musicale de l'année sous la coupole dorée de l'<strong>Opéra de Vichy</strong>. 24 artistes, un orchestre symphonique live et 18 tableaux féeriques.
+            </p>
+
+            <div class="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-10">
+                <a href="#calendrier" class="btn-gold inline-flex items-center gap-2 px-8 py-4 rounded-full font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-xl">
+                    <i data-lucide="ticket" class="w-5 h-5"></i>
+                    Accéder au calendrier
+                </a>
+                <a href="#distribution" class="px-6 py-4 rounded-full border border-or/45 bg-veloursClair/80 text-orClair hover:bg-rubis/40 text-xs sm:text-sm font-semibold uppercase tracking-wider transition">
+                    Découvrir le programme
+                </a>
+            </div>
+
+            <!-- Cartes chiffrées colorées -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-4xl mx-auto">
+                <div class="bg-gradient-to-br from-rubis/40 to-veloursCard border border-or/30 rounded-2xl p-4">
+                    <span class="font-titre text-2xl text-or block">24</span>
+                    <span class="text-xs text-ivoire/80">Chanteurs & Danseurs</span>
+                </div>
+                <div class="bg-gradient-to-br from-amber-900/35 to-veloursCard border border-or/30 rounded-2xl p-4">
+                    <span class="font-titre text-2xl text-or block">18</span>
+                    <span class="text-xs text-ivoire/80">Tableaux & Décors</span>
+                </div>
+                <div class="bg-gradient-to-br from-rose-900/40 to-veloursCard border border-or/30 rounded-2xl p-4">
+                    <span class="font-titre text-2xl text-or block">2h20</span>
+                    <span class="text-xs text-ivoire/80">Spectacle avec entracte</span>
+                </div>
+                <div class="bg-gradient-to-br from-emerald-950/50 to-veloursCard border border-or/30 rounded-2xl p-4">
+                    <span class="font-titre text-2xl text-or block">100%</span>
+                    <span class="text-xs text-ivoire/80">Orchestre Live sur scène</span>
+                </div>
             </div>
         </header>
 
-        <!-- SECTION CALENDRIER INTERACTIF -->
+        <!-- ========================================== -->
+        <!-- SECTION CALENDRIER INTERACTIF DE BILLETTERIE -->
+        <!-- ========================================== -->
         <section id="calendrier" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
-            <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-6 gap-4 border-b border-or/20 pb-4">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-6 gap-4 border-b border-or/25 pb-4">
                 <div>
-                    <span class="text-xs uppercase tracking-[0.2em] text-or block mb-1">Étape 1 • Choisissez votre date</span>
+                    <span class="text-xs uppercase tracking-[0.22em] text-or font-bold block mb-1">Billetterie Officielle</span>
                     <h2 class="font-titre text-2xl sm:text-3xl text-orClair">Calendrier des Représentations</h2>
                 </div>
 
-                <div class="flex items-center bg-veloursClair border border-or/30 rounded-xl p-1 self-start sm:self-auto">
+                <div class="flex items-center bg-veloursClair border border-or/35 rounded-xl p-1 self-start sm:self-auto">
                     <button id="btn-layout-calendar" onclick="setDisplayLayout('calendar')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-or text-velours flex items-center gap-1.5 transition">
                         <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
                         Calendrier
@@ -155,32 +221,33 @@
             <div id="layout-calendar-view" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div class="lg:col-span-7 bg-veloursCard/95 art-nouveau-border rounded-3xl p-4 sm:p-6">
                     <div class="flex items-center justify-between mb-5">
-                        <button onclick="changeCalendarMonth(-1)" class="w-10 h-10 rounded-xl border border-or/35 bg-velours hover:border-or hover:text-or flex items-center justify-center transition" title="Mois précédent">
+                        <button onclick="changeCalendarMonth(-1)" class="w-10 h-10 rounded-xl border border-or/40 bg-velours hover:border-or hover:text-or flex items-center justify-center transition" title="Mois précédent">
                             <i data-lucide="chevron-left" class="w-5 h-5"></i>
                         </button>
                         <div class="text-center">
                             <h3 id="calendar-month-title" class="font-titre text-lg sm:text-2xl text-orClair capitalize">Décembre 2026</h3>
-                            <span id="calendar-month-count" class="text-[11px] text-ivoire/55 block mt-0.5">0 représentation ce mois-ci</span>
+                            <span id="calendar-month-count" class="text-[11px] text-ivoire/60 block mt-0.5">0 représentation ce mois-ci</span>
                         </div>
-                        <button onclick="changeCalendarMonth(1)" class="w-10 h-10 rounded-xl border border-or/35 bg-velours hover:border-or hover:text-or flex items-center justify-center transition" title="Mois suivant">
+                        <button onclick="changeCalendarMonth(1)" class="w-10 h-10 rounded-xl border border-or/40 bg-velours hover:border-or hover:text-or flex items-center justify-center transition" title="Mois suivant">
                             <i data-lucide="chevron-right" class="w-5 h-5"></i>
                         </button>
                     </div>
 
-                    <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[11px] uppercase tracking-wider text-or/80 font-semibold mb-2">
+                    <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[11px] uppercase tracking-wider text-or font-bold mb-2">
                         <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
                     </div>
 
                     <div id="calendar-days-grid" class="grid grid-cols-7 gap-1.5 sm:gap-2"></div>
 
-                    <div class="mt-5 pt-4 border-t border-or/15 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ivoire/70">
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-or"></span> Séance(s) disponible(s)</span>
+                    <div class="mt-5 pt-4 border-t border-or/15 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ivoire/75">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> En vente</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Bientôt en vente</span>
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-400"></span> Complet</span>
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm border border-ivoire/20 bg-white/5"></span> Relâche</span>
                     </div>
                 </div>
 
-                <div class="lg:col-span-5 bg-veloursClair/90 art-nouveau-border rounded-3xl p-5 sm:p-7 lg:sticky lg:top-24">
+                <div class="lg:col-span-5 bg-veloursClair/95 art-nouveau-border rounded-3xl p-5 sm:p-7 lg:sticky lg:top-24">
                     <div id="day-sessions-panel"></div>
                 </div>
             </div>
@@ -200,49 +267,93 @@
             </div>
         </section>
 
-        <!-- L'UNIVERS DU SPECTACLE -->
-        <section id="spectacle" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24">
-            <div class="bg-veloursClair/75 art-nouveau-border rounded-3xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                <div class="lg:col-span-7 space-y-4">
-                    <span class="text-xs uppercase tracking-[0.25em] text-or font-semibold">Synopsis & Mise en Scène</span>
-                    <h2 class="font-titre text-2xl sm:text-3xl text-orClair">Un voyage vertigineux entre Paris 1900 et les étoiles</h2>
-                    <p class="text-sm sm:text-base text-ivoire/80 leading-relaxed">
-                        Dans le tourbillon des nuits artistiques de la Belle Époque, Céleste, jeune compositrice audacieuse, rêve d’écrire une symphonie capable d’atteindre les cieux. Entre cabarets flamboyants, amours contrariées et machineries aériennes spectaculaires, <strong>Le 7ème Ciel</strong> célèbre la passion et la magie du théâtre musical.
+        <!-- ========================================== -->
+        <!-- SECTION ACTES & AMBIANCE MUSICALE          -->
+        <!-- ========================================== -->
+        <section id="distribution" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+            <div class="text-center max-w-3xl mx-auto mb-10">
+                <span class="text-xs uppercase tracking-[0.25em] text-or font-bold">Programme Artistique</span>
+                <h2 class="font-titre text-2xl sm:text-4xl text-orClair mt-1">Deux Actes d'Émotion Pure</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-gradient-to-br from-rubis/35 via-veloursCard to-veloursCard art-nouveau-border rounded-3xl p-6 sm:p-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <span class="px-3 py-1 rounded-full bg-or/20 border border-or/40 text-orClair text-xs font-bold uppercase tracking-wider">Acte I • 1h10</span>
+                        <i data-lucide="music-2" class="w-6 h-6 text-or"></i>
+                    </div>
+                    <h3 class="font-theatre text-3xl font-bold text-ivoire mb-2">Les Lumières de Montmartre</h3>
+                    <p class="text-sm text-ivoire/80 leading-relaxed mb-4">
+                        Paris, printemps 1901. Dans l'effervescence des grands boulevards et des ateliers d'artistes, Céleste compose en secret l'ouverture d'un opéra céleste. Sa rencontre avec Henri, chef d'orchestre visionnaire, va bouleverser le destin de toute une troupe.
                     </p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs text-ivoire/75">
-                        <div class="bg-velours/80 border border-or/20 rounded-xl p-3.5">
+                    <div class="text-xs text-orClair/90 space-y-1 border-t border-or/20 pt-3">
+                        <div>• <em>Ouverture des Coupoles</em> — Orchestre Symphonique</div>
+                        <div>• <em>Sous les Toits d'Or</em> — Duo Céleste & Henri</div>
+                        <div>• <em>La Valse des Étoiles Filantes</em> — Ballet complet</div>
+                    </div>
+                </div>
+
+                <div class="bg-gradient-to-br from-amber-900/30 via-veloursCard to-veloursCard art-nouveau-border rounded-3xl p-6 sm:p-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <span class="px-3 py-1 rounded-full bg-or/20 border border-or/40 text-orClair text-xs font-bold uppercase tracking-wider">Acte II • 1h10</span>
+                        <i data-lucide="sparkles" class="w-6 h-6 text-or"></i>
+                    </div>
+                    <h3 class="font-theatre text-3xl font-bold text-ivoire mb-2">L'Envol vers le 7ème Ciel</h3>
+                    <p class="text-sm text-ivoire/80 leading-relaxed mb-4">
+                        Après l'entracte, le rideau se lève sur la grande soirée de gala. Entre rivalités de coulisses, décors suspendus à douze mètres au-dessus de la scène et un final pyrotechnique époustouflant, la musique triomphe.
+                    </p>
+                    <div class="text-xs text-orClair/90 space-y-1 border-t border-or/20 pt-3">
+                        <div>• <em>Le Bal des Illusions</em> — Troupe & Chœurs</div>
+                        <div>• <em>Mon Rêve pour Éternité</em> — Grand Air Soliste</div>
+                        <div>• <em>Final : Au 7ème Ciel</em> — Ensemble & Orchestre</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION L'OPÉRA DE VICHY -->
+        <section id="infos-opera" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24">
+            <div class="bg-veloursClair/80 art-nouveau-border rounded-3xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div class="lg:col-span-7 space-y-4">
+                    <span class="text-xs uppercase tracking-[0.25em] text-or font-bold">Un écrin historique</span>
+                    <h2 class="font-titre text-2xl sm:text-3xl text-orClair">L'Opéra de Vichy, joyau Art Nouveau</h2>
+                    <p class="text-sm sm:text-base text-ivoire/80 leading-relaxed">
+                        Inauguré en 1901, l'Opéra de Vichy est l'unique salle Art Nouveau de France. Sa coupole peinte par Léon Rudnicki, ses ferronneries dorées et son acoustique exceptionnelle offrent un cadre magique à chaque représentation de <strong>Le 7ème Ciel</strong>.
+                    </p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs text-ivoire/80">
+                        <div class="bg-velours/90 border border-or/25 rounded-xl p-3.5">
                             <strong class="text-orClair block mb-0.5">Ouverture des portes</strong>
-                            45 minutes avant le lever de rideau. Vestiaire et bar Art Nouveau disponibles au foyer.
+                            45 minutes avant le lever de rideau. Bar Art Nouveau & vestiaire au foyer.
                         </div>
-                        <div class="bg-velours/80 border border-or/20 rounded-xl p-3.5">
-                            <strong class="text-orClair block mb-0.5">Accès Opéra de Vichy</strong>
-                            1 Rue du Casino, 03200 Vichy — Accès PMR par l'entrée latérale Parc des Sources.
+                        <div class="bg-velours/90 border border-or/25 rounded-xl p-3.5">
+                            <strong class="text-orClair block mb-0.5">Adresse & Accès</strong>
+                            1 Rue du Casino, 03200 Vichy — Accès PMR par l'entrée Parc des Sources.
                         </div>
                     </div>
                 </div>
 
-                <div class="lg:col-span-5 bg-velours/90 border border-or/30 rounded-2xl p-6 space-y-4">
-                    <h3 class="font-theatre text-2xl text-orClair border-b border-or/20 pb-2">Tarifs & Catégories en Salle</h3>
+                <div class="lg:col-span-5 bg-velours/95 border border-or/35 rounded-2xl p-6 space-y-4">
+                    <h3 class="font-theatre text-2xl text-orClair border-b border-or/20 pb-2">Catégories en Salle</h3>
                     <ul class="space-y-3 text-xs sm:text-sm">
                         <li class="flex items-start gap-2.5">
                             <span class="w-3 h-3 rounded-full bg-[#D4AF37] mt-1 shrink-0"></span>
                             <div>
                                 <strong class="text-ivoire">Carré Or</strong>
-                                <span class="block text-ivoire/60">Premiers rangs d'Orchestre Central, Loges d'Avant-Scène et premier rang du 1er Balcon face scène.</span>
+                                <span class="block text-ivoire/65">Premiers rangs d'Orchestre Central, Loges d'Avant-Scène et 1er Balcon face scène.</span>
                             </div>
                         </li>
                         <li class="flex items-start gap-2.5">
                             <span class="w-3 h-3 rounded-full bg-[#E57373] mt-1 shrink-0"></span>
                             <div>
                                 <strong class="text-ivoire">Catégorie 1</strong>
-                                <span class="block text-ivoire/60">Orchestre et 1er Balcon offrant une acoustique et une visibilité panoramique idéales.</span>
+                                <span class="block text-ivoire/65">Orchestre et 1er Balcon avec vue panoramique sur la scène.</span>
                             </div>
                         </li>
                         <li class="flex items-start gap-2.5">
                             <span class="w-3 h-3 rounded-full bg-[#64B5F6] mt-1 shrink-0"></span>
                             <div>
                                 <strong class="text-ivoire">Catégorie 2 & Catégorie 3</strong>
-                                <span class="block text-ivoire/60">1er et 2e Balcons sous la coupole Art Nouveau peinte par Léon Rudnicki.</span>
+                                <span class="block text-ivoire/65">1er et 2e Balcons sous la coupole dorée Art Nouveau.</span>
                             </div>
                         </li>
                     </ul>
@@ -252,33 +363,38 @@
     </main>
 
     <!-- ========================================== -->
-    <!-- VUE 2 : ESPACE GESTION / BACK-OFFICE       -->
+    <!-- VUE 2 : ESPACE RÉGIE & ADMINISTRATION      -->
     <!-- ========================================== -->
     <main id="view-admin" class="hidden flex-1 relative z-10 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 pb-24">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-6 border-b border-or/25">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8 pb-6 border-b border-or/25">
             <div>
-                <span class="text-xs uppercase tracking-[0.2em] text-or">Régie & Administration</span>
-                <h1 class="font-titre text-2xl sm:text-3xl text-orClair mt-1">Gestion — Le 7ème Ciel</h1>
+                <span class="text-xs uppercase tracking-[0.2em] text-or font-bold">Régie & Administration</span>
+                <h1 class="font-titre text-2xl sm:text-3xl text-orClair mt-1">Pilotage — Le 7ème Ciel</h1>
             </div>
             <div class="flex flex-wrap gap-3">
+                <button onclick="openAdminBookingModal()" class="px-4 py-2.5 rounded-xl border border-or bg-rubis/40 hover:bg-rubis/70 text-orClair font-bold text-sm flex items-center gap-2 transition">
+                    <i data-lucide="user-plus" class="w-4 h-4 text-or"></i>
+                    Réservation Guichet / Invités
+                </button>
                 <button onclick="openBulkModal()" class="btn-gold px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2">
                     <i data-lucide="calendar-plus" class="w-4 h-4"></i>
-                    Créer des séances (Simple / Lot)
+                    Créer des séances
                 </button>
             </div>
         </div>
 
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+        <!-- KPIs -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
             <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5">
                 <span class="text-xs uppercase tracking-wider text-ivoire/60">Séances programmées</span>
                 <p id="kpi-seances" class="text-2xl sm:text-3xl font-bold text-orClair mt-1">0</p>
             </div>
             <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5">
-                <span class="text-xs uppercase tracking-wider text-ivoire/60">Billets vendus</span>
+                <span class="text-xs uppercase tracking-wider text-ivoire/60">Billets émis</span>
                 <p id="kpi-billets" class="text-2xl sm:text-3xl font-bold text-emerald-400 mt-1">0</p>
             </div>
             <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5">
-                <span class="text-xs uppercase tracking-wider text-ivoire/60">Places restantes (Interne)</span>
+                <span class="text-xs uppercase tracking-wider text-ivoire/60">Places disponibles</span>
                 <p id="kpi-restantes" class="text-2xl sm:text-3xl font-bold text-ivoire mt-1">0</p>
             </div>
             <div class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5">
@@ -287,36 +403,44 @@
             </div>
         </div>
 
+        <!-- Onglets Régie -->
         <div class="flex flex-wrap gap-4 border-b border-or/20 mb-6">
             <button onclick="switchAdminTab('seances')" id="tab-btn-seances" class="pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair">
-                Séances & Quotas
+                Séances, Ouvertures & Quotas
             </button>
             <button onclick="switchAdminTab('reservations')" id="tab-btn-reservations" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire">
-                Réservations & Contrôle
+                Réservations & Guichet
             </button>
             <button onclick="switchAdminTab('promos')" id="tab-btn-promos" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire">
                 Codes Promo
             </button>
+            <button onclick="switchAdminTab('site')" id="tab-btn-site" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire">
+                Maintenance & Paramètres
+            </button>
         </div>
 
+        <!-- TAB 1 : SÉANCES & QUOTAS -->
         <div id="admin-tab-seances" class="space-y-4"></div>
 
+        <!-- TAB 2 : RÉSERVATIONS -->
         <div id="admin-tab-reservations" class="hidden overflow-x-auto bg-veloursClair/70 art-nouveau-border rounded-2xl">
             <table class="w-full text-left text-sm">
                 <thead class="border-b border-or/20 text-orClair uppercase text-xs">
                     <tr>
                         <th class="p-4">Référence</th>
-                        <th class="p-4">Spectateur</th>
+                        <th class="p-4">Titulaire</th>
                         <th class="p-4">Séance</th>
                         <th class="p-4">Catégorie & Fauteuils</th>
                         <th class="p-4">Qté</th>
                         <th class="p-4">Total</th>
+                        <th class="p-4">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="admin-reservations-body" class="divide-y divide-or/10"></tbody>
             </table>
         </div>
 
+        <!-- TAB 3 : CODES PROMO -->
         <div id="admin-tab-promos" class="hidden space-y-6">
             <form onsubmit="createPromoCode(event)" class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
                 <div>
@@ -345,16 +469,41 @@
 
             <div id="admin-promos-list" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
         </div>
+
+        <!-- TAB 4 : MAINTENANCE DU SITE -->
+        <div id="admin-tab-site" class="hidden max-w-2xl">
+            <div class="bg-veloursClair/85 art-nouveau-border rounded-3xl p-6 sm:p-8 space-y-6">
+                <div class="flex items-center justify-between gap-4 border-b border-or/20 pb-5">
+                    <div>
+                        <h3 class="font-titre text-xl text-orClair">Mode Maintenance du Site</h3>
+                        <p class="text-xs text-ivoire/70 mt-1">Ferme temporairement l'accès public à la billetterie avec un écran d'attente élégant.</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-maintenance-checkbox" class="sr-only peer">
+                        <div class="w-14 h-7 bg-velours border border-or/40 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-orClair after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
+                    </label>
+                </div>
+
+                <div>
+                    <label class="block text-xs uppercase tracking-wider text-orClair mb-2">Message affiché aux visiteurs pendant la maintenance</label>
+                    <textarea id="maintenance-message-input" rows="3" class="w-full bg-velours border border-or/40 rounded-xl p-3.5 text-sm text-ivoire focus:outline-none focus:border-or"></textarea>
+                </div>
+
+                <button onclick="saveSiteSettings()" class="btn-gold px-6 py-3 rounded-xl font-bold text-sm">
+                    Enregistrer les paramètres du site
+                </button>
+            </div>
+        </div>
     </main>
 
     <!-- PIED DE PAGE -->
-    <footer class="relative z-10 border-t border-or/20 bg-velours/95 py-8 px-4 text-center text-xs text-ivoire/55">
+    <footer class="relative z-10 border-t border-or/25 bg-velours/95 py-8 px-4 text-center text-xs text-ivoire/60">
         <p class="font-titre text-sm text-orClair mb-1">LE 7ÈME CIEL — OPÉRA DE VICHY</p>
         <p>1 Rue du Casino, 03200 Vichy • Billetterie Officielle en ligne</p>
     </footer>
 
     <!-- ========================================== -->
-    <!-- MODALE 1 : RÉSERVATION & E-BILLETS PDF     -->
+    <!-- MODALE 1 : RÉSERVATION CLIENT & E-BILLETS  -->
     <!-- ========================================== -->
     <div id="modal-booking" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-2xl w-full p-5 sm:p-8 relative my-6">
@@ -362,9 +511,8 @@
                 <i data-lucide="x" class="w-6 h-6"></i>
             </button>
 
-            <!-- ÉTAPE 1 : FORMULAIRE DE RÉSERVATION -->
             <div id="booking-step-form">
-                <span class="text-xs uppercase tracking-[0.2em] text-or">Opéra de Vichy • Salle à l'Italienne</span>
+                <span class="text-xs uppercase tracking-[0.2em] text-or font-bold">Opéra de Vichy • Salle à l'Italienne</span>
                 <h3 class="font-titre text-2xl text-orClair mt-1">Le 7ème Ciel</h3>
                 <p id="modal-seance-date" class="text-sm text-ivoire/80 capitalize mb-5"></p>
 
@@ -453,7 +601,6 @@
                 </form>
             </div>
 
-            <!-- ÉTAPE 2 : APERÇU DES BILLETS INDIVIDUELS (1 BILLET = 1 QR CODE) -->
             <div id="booking-step-success" class="hidden text-center py-2">
                 <div class="mb-4">
                     <div class="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center mx-auto mb-2.5">
@@ -463,7 +610,6 @@
                     <p id="success-subtitle" class="text-xs text-ivoire/75 mt-1">Vos E-Billets individuels sont prêts.</p>
                 </div>
 
-                <!-- Liste défilable des billets générés (chacun avec son propre QR Code) -->
                 <div id="individual-tickets-preview" class="space-y-3 max-h-[340px] overflow-y-auto pr-1 text-left"></div>
 
                 <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -480,7 +626,63 @@
     </div>
 
     <!-- ========================================== -->
-    <!-- MODALE 2 : RETROUVER MES BILLETS           -->
+    <!-- MODALE 2 : RÉSERVATION RÉGIE / GUICHET     -->
+    <!-- ========================================== -->
+    <div id="modal-admin-booking" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-xl w-full p-6 sm:p-8 relative my-8">
+            <button onclick="closeModal('modal-admin-booking')" class="absolute top-5 right-5 text-ivoire/60 hover:text-or">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+
+            <span class="text-xs uppercase tracking-[0.2em] text-or font-bold">Guichet & Invitations VIP</span>
+            <h3 class="font-titre text-2xl text-orClair mt-1 mb-1">Réserver / Bloquer des places</h3>
+            <p class="text-xs text-ivoire/70 mb-5">Nom et e-mail facultatifs. Fonctionne même avant l'ouverture publique de la billetterie.</p>
+
+            <form onsubmit="submitAdminBooking(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs text-orClair mb-1">Séance concernée</label>
+                    <select id="admin-book-seance" onchange="populateAdminBookingCategories()" required class="w-full bg-velours border border-or/40 rounded-xl px-3.5 py-2.5 text-sm text-ivoire"></select>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs text-orClair mb-1">Catégorie</label>
+                        <select id="admin-book-cat" required class="w-full bg-velours border border-or/40 rounded-xl px-3.5 py-2.5 text-sm text-ivoire"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-orClair mb-1">Nombre de places</label>
+                        <input type="number" id="admin-book-qty" min="1" max="200" value="2" required class="w-full bg-velours border border-or/40 rounded-xl px-3.5 py-2.5 text-sm text-ivoire">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-orClair mb-1">Fauteuils précis (optionnel, séparés par virgule)</label>
+                    <input type="text" id="admin-book-seats" placeholder="Ex: A-5, A-6, LOGE-G1" class="w-full uppercase bg-velours border border-or/40 rounded-xl px-3.5 py-2 text-sm text-ivoire">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-or/15">
+                    <div>
+                        <label class="block text-xs text-orClair mb-1">Nom / Mention (facultatif)</label>
+                        <input type="text" id="admin-book-name" placeholder="Ex: Invité Mairie / Presse" class="w-full bg-velours border border-or/40 rounded-xl px-3.5 py-2 text-sm text-ivoire">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-orClair mb-1">E-mail (facultatif)</label>
+                        <input type="email" id="admin-book-email" placeholder="Laisser vide si aucun" class="w-full bg-velours border border-or/40 rounded-xl px-3.5 py-2 text-sm text-ivoire">
+                    </div>
+                </div>
+
+                <div class="pt-3 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('modal-admin-booking')" class="px-4 py-2.5 rounded-xl border border-or/30 text-xs">Annuler</button>
+                    <button type="submit" class="btn-gold px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider">
+                        Valider & Générer les billets
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODALE 3 : RETROUVER MES BILLETS           -->
     <!-- ========================================== -->
     <div id="modal-mytickets" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
         <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-xl w-full p-6 sm:p-8 relative my-8">
@@ -502,7 +704,7 @@
     </div>
 
     <!-- ========================================== -->
-    <!-- MODALE 3 : CRÉATION DE SÉANCES (ADMIN)     -->
+    <!-- MODALE 4 : CRÉATION DE SÉANCES (ADMIN)     -->
     <!-- ========================================== -->
     <div id="modal-bulk" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
         <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-3xl w-full p-6 sm:p-8 relative my-8">
@@ -513,7 +715,7 @@
             <span class="text-xs uppercase tracking-[0.2em] text-or">Programmation Opéra de Vichy</span>
             <h3 class="font-titre text-2xl text-orClair mt-1 mb-6">Créer une ou plusieurs séances</h3>
 
-            <form id="form-bulk" onsubmit="submitBulkSeances(event)" class="space-y-6">
+            <form id="form-bulk" onsubmit="submitBulkSeances(event)" class="space-y-5">
                 <div class="grid grid-cols-2 gap-3 p-1 bg-velours rounded-xl border border-or/25">
                     <button type="button" id="mode-single-btn" onclick="setCreationMode('single')" class="py-2 rounded-lg text-sm font-semibold bg-or text-velours transition">
                         Séance Unique
@@ -523,10 +725,9 @@
                     </button>
                 </div>
 
-                <!-- Séance unique (sans champ titre) -->
                 <div id="fields-single" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs text-orClair mb-1">Date</label>
+                        <label class="block text-xs text-orClair mb-1">Date de la représentation</label>
                         <input type="date" id="single-date" class="w-full bg-velours border border-or/40 rounded-xl px-3 py-2 text-sm text-ivoire">
                     </div>
                     <div>
@@ -535,7 +736,6 @@
                     </div>
                 </div>
 
-                <!-- Création multiple (sans champ titre) -->
                 <div id="fields-multi" class="hidden space-y-4 bg-velours/60 p-4 rounded-2xl border border-or/20">
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
@@ -566,6 +766,28 @@
                     </div>
                 </div>
 
+                <!-- Paramètre d'ouverture de la billetterie -->
+                <div class="bg-velours/70 border border-or/25 rounded-2xl p-4 space-y-3">
+                    <label class="block text-xs uppercase tracking-wider text-orClair font-bold">Ouverture de la billetterie au public</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                        <label class="cursor-pointer p-2.5 rounded-xl border border-or/35 bg-veloursClair flex items-center gap-2">
+                            <input type="radio" name="opening-rule" value="1month" checked onchange="toggleCustomOpeningInput()" class="accent-or">
+                            <span>1 mois avant (Défaut)</span>
+                        </label>
+                        <label class="cursor-pointer p-2.5 rounded-xl border border-or/35 bg-veloursClair flex items-center gap-2">
+                            <input type="radio" name="opening-rule" value="now" onchange="toggleCustomOpeningInput()" class="accent-or">
+                            <span>Ouvrir immédiatement</span>
+                        </label>
+                        <label class="cursor-pointer p-2.5 rounded-xl border border-or/35 bg-veloursClair flex items-center gap-2">
+                            <input type="radio" name="opening-rule" value="custom" onchange="toggleCustomOpeningInput()" class="accent-or">
+                            <span>Date & heure précises</span>
+                        </label>
+                    </div>
+                    <div id="custom-opening-wrapper" class="hidden pt-1">
+                        <input type="datetime-local" id="custom-opening-datetime" class="bg-velours border border-or/40 rounded-xl px-3.5 py-2 text-sm text-ivoire">
+                    </div>
+                </div>
+
                 <div>
                     <div class="flex items-center justify-between mb-2">
                         <label class="text-xs uppercase tracking-wider text-orClair">Catégories, Tarifs & Quotas (par séance)</label>
@@ -587,7 +809,7 @@
     </div>
 
     <!-- ========================================== -->
-    <!-- MODALE 4 : CODE ACCÈS RÉGIE (ADMIN)        -->
+    <!-- MODALE 5 : CODE ACCÈS RÉGIE (ADMIN)        -->
     <!-- ========================================== -->
     <div id="modal-pin" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-veloursClair art-nouveau-border rounded-3xl max-w-sm w-full p-6 text-center">
