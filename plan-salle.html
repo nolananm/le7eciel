@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plan de Salle Interactif — Opéra de Vichy | Le 7ème Ciel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        velours: '#140408',
+                        veloursClair: '#260810',
+                        or: '#D4AF37',
+                        orClair: '#F3E5AB',
+                        ivoire: '#FAF6EE',
+                    },
+                    fontFamily: {
+                        titre: ['"Cinzel Decorative"', 'serif'],
+                        theatre: ['"Cormorant Garamond"', 'serif'],
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #140408;
+            color: #FAF6EE;
+            overflow-x: hidden;
+        }
+        .seat-node {
+            cursor: pointer;
+            transition: transform 0.16s ease, filter 0.16s ease;
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+        .seat-node:hover:not(.seat-occupied) {
+            transform: scale(1.32);
+            filter: brightness(1.25) drop-shadow(0 0 6px rgba(243, 229, 171, 0.85));
+        }
+        .seat-occupied {
+            cursor: not-allowed;
+            opacity: 0.25;
+        }
+        .seat-selected circle, .seat-selected rect {
+            fill: #FAF6EE !important;
+            stroke: #D4AF37 !important;
+            stroke-width: 2.5px !important;
+        }
+        .seat-selected text {
+            fill: #140408 !important;
+            font-weight: 800 !important;
+        }
+        .seat-dimmed {
+            opacity: 0.22;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans select-none">
+
+    <!-- EN-TÊTE FIXE -->
+    <header class="bg-veloursClair/95 backdrop-blur-md border-b border-or/30 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 z-30">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full border border-or flex items-center justify-center bg-velours">
+                <i data-lucide="armchair" class="w-4 h-4 text-or"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="font-titre text-base sm:text-lg text-orClair">PLAN DE SALLE — OPÉRA DE VICHY</span>
+                    <span class="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-full bg-or/20 text-or border border-or/40 font-semibold">Option +3,00 € / billet</span>
+                </div>
+                <p id="header-seance-info" class="text-xs text-ivoire/70">Chargement de la représentation...</p>
+            </div>
+        </div>
+
+        <!-- Outils de zoom -->
+        <div class="flex items-center gap-2">
+            <div class="flex items-center bg-velours border border-or/30 rounded-xl p-1">
+                <button onclick="changeZoom(-0.15)" title="Dézoomer" class="p-1.5 hover:text-or transition"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+                <span id="zoom-level" class="text-xs font-mono px-2 text-orClair">100%</span>
+                <button onclick="changeZoom(0.15)" title="Zoomer" class="p-1.5 hover:text-or transition"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+                <button onclick="resetZoom()" title="Réinitialiser la vue" class="p-1.5 hover:text-or border-l border-or/20 ml-1 pl-2 text-xs">Reset</button>
+            </div>
+            <button onclick="window.close()" class="px-3 py-2 rounded-xl border border-or/30 text-xs text-ivoire/70 hover:text-ivoire hover:border-or">
+                Fermer
+            </button>
+        </div>
+    </header>
+
+    <!-- BARRE DE FILTRES PAR CATÉGORIE -->
+    <div class="bg-velours/90 border-b border-or/20 px-4 py-2.5 flex flex-wrap items-center justify-center gap-2 sm:gap-3 z-20">
+        <span class="text-[11px] uppercase tracking-wider text-ivoire/55 mr-1">Filtrer :</span>
+        <button onclick="filterCategory('all')" id="filter-cat-all" class="px-3 py-1 rounded-full text-xs font-semibold bg-or text-velours transition">
+            Toutes les catégories
+        </button>
+        <div id="category-filters-container" class="flex flex-wrap items-center gap-2"></div>
+        <span class="flex items-center gap-1.5 text-xs text-ivoire/45 ml-2 pl-3 border-l border-or/20">
+            <span class="w-3 h-3 rounded-full bg-white/20 inline-block"></span> Indisponible
+        </span>
+    </div>
+
+    <!-- ZONE PRINCIPALE : PLAN ARCHITECTURAL SVG -->
+    <main class="flex-1 relative overflow-auto flex items-center justify-center p-4 sm:p-8 bg-[radial-gradient(circle_at_50%_20%,rgba(212,175,55,0.12),transparent_65%)]">
+        <div id="svg-wrapper" class="transition-transform duration-200 origin-center">
+            <svg id="opera-svg" viewBox="0 0 1100 880" class="w-[980px] max-w-none h-auto drop-shadow-[0_20px_50px_rgba(0,0,0,0.85)]">
+                <defs>
+                    <linearGradient id="stageGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stop-color="#3D0D1A" />
+                        <stop offset="100%" stop-color="#D4AF37" stop-opacity="0.35" />
+                    </linearGradient>
+                    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#AA821C" />
+                        <stop offset="50%" stop-color="#F3E5AB" />
+                        <stop offset="100%" stop-color="#AA821C" />
+                    </linearGradient>
+                </defs>
+
+                <!-- Cadre extérieur Art Nouveau de la salle -->
+                <path d="M 140 120 C 140 40, 960 40, 960 120 L 1030 560 C 1030 780, 780 860, 550 860 C 320 860, 70 780, 70 560 Z" 
+                      fill="#1B050B" stroke="url(#goldRim)" stroke-width="2.5" opacity="0.95" />
+
+                <!-- SCÈNE DE L'OPÉRA DE VICHY -->
+                <path d="M 250 45 L 850 45 L 880 125 Q 550 165 220 125 Z" fill="url(#stageGrad)" stroke="#D4AF37" stroke-width="2" />
+                <text x="550" y="92" text-anchor="middle" fill="#F3E5AB" font-family="Cinzel Decorative, serif" font-size="20" letter-spacing="6" font-weight="bold">SCÈNE</text>
+                <text x="550" y="114" text-anchor="middle" fill="#D4AF37" font-size="11" letter-spacing="3">LE 7ÈME CIEL • OPÉRA DE VICHY</text>
+
+                <!-- FOSSE D'ORCHESTRE -->
+                <path d="M 260 135 Q 550 172 840 135 L 825 162 Q 550 196 275 162 Z" fill="#120307" stroke="#D4AF37" stroke-opacity="0.4" stroke-width="1" />
+                <text x="550" y="160" text-anchor="middle" fill="#D4AF37" fill-opacity="0.7" font-size="9" letter-spacing="4">FOSSE D'ORCHESTRE</text>
+
+                <!-- Calque des zones & fauteuils généré dynamiquement -->
+                <g id="svg-seats-layer"></g>
+            </svg>
+        </div>
+
+        <!-- INFO-BULLE FLOTTANTE AU SURVOL -->
+        <div id="seat-tooltip" class="fixed pointer-events-none hidden z-50 bg-veloursClair/95 border border-or rounded-xl px-3.5 py-2.5 shadow-2xl text-xs">
+            <div class="font-bold text-orClair" id="tt-seat">Fauteuil A1</div>
+            <div class="text-ivoire/80" id="tt-zone">Orchestre • Carré Or</div>
+            <div class="text-or font-bold mt-1" id="tt-price">75,00 € + 3,00 €</div>
+        </div>
+    </main>
+
+    <!-- BARRE INFÉRIEURE DE VALIDATION -->
+    <footer class="bg-veloursClair/95 backdrop-blur-md border-t border-or/35 px-4 sm:px-8 py-4 z-30">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex-1 w-full">
+                <span class="text-[11px] uppercase tracking-wider text-ivoire/60 block mb-1">Vos fauteuils sélectionnés (max. 10) :</span>
+                <div id="footer-selected-list" class="flex flex-wrap gap-1.5 min-h-[28px] items-center">
+                    <span class="text-xs text-ivoire/45 italic">Cliquez sur les fauteuils disponibles sur le plan ci-dessus...</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-5 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-t-0 border-or/20 pt-3 sm:pt-0">
+                <div class="text-right">
+                    <span class="text-[11px] text-ivoire/60 block">Total avec option plan (+3€/place)</span>
+                    <span id="footer-total-price" class="text-2xl font-bold text-or">0,00 €</span>
+                </div>
+                <button onclick="confirmSeatsAndReturn()" id="btn-validate-seats" disabled
+                    class="px-6 py-3.5 rounded-xl font-bold text-sm uppercase tracking-wider bg-gradient-to-r from-[#D4AF37] to-[#B58E22] text-velours disabled:opacity-35 disabled:cursor-not-allowed hover:shadow-[0_0_20px_rgba(212,175,55,0.5)] transition flex items-center gap-2">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    Valider ces fauteuils
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const SUPABASE_URL = 'https://tsvszkwrvempllfgbqpp.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_KnvrnprKiIvtoQmMJI9r5Q_dEAbOnZ-';
+        const SEAT_CHOICE_FEE = 3.00;
+
+        const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const seanceId = urlParams.get('seance');
+
+        let seanceData = null;
+        let categories = [];
+        let occupiedSeats = new Set();
+        let selectedSeats = [];
+        let activeFilterCatId = 'all';
+        let currentZoom = 1;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+            if (!seanceId) {
+                document.getElementById('header-seance-info').textContent = 'Erreur : aucune séance spécifiée.';
+                return;
+            }
+            await initPlanSalle();
+        });
+
+        async function initPlanSalle() {
+            // 1. Charger la séance et ses catégories
+            const { data: sData, error } = await sb
+                .from('seances')
+                .select(`*, seance_categories(*)`)
+                .eq('id', seanceId)
+                .single();
+
+            if (error || !sData) {
+                document.getElementById('header-seance-info').textContent = 'Séance introuvable.';
+                return;
+            }
+
+            seanceData = sData;
+            categories = (sData.seance_categories || []).sort((a, b) => b.prix - a.prix);
+
+            const d = new Date(sData.date_heure);
+            document.getElementById('header-seance-info').textContent = `${sData.titre_special} • ${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+
+            // 2. Charger les fauteuils déjà réservés pour cette séance
+            const { data: resas } = await sb
+                .from('reservations')
+                .select('sieges')
+                .eq('seance_id', seanceId);
+
+            (resas || []).forEach(r => {
+                if (Array.isArray(r.sieges)) r.sieges.forEach(seat => occupiedSeats.add(seat));
+            });
+
+            // 3. Restaurer une éventuelle sélection en cours
+            try {
+                const draft = JSON.parse(localStorage.getItem('le7eciel_current_draft') || '{}');
+                if (draft.seanceId === seanceId && Array.isArray(draft.seats)) {
+                    selectedSeats = draft.seats.filter(s => !occupiedSeats.has(s.id));
+                }
+            } catch (e) {}
+
+            renderCategoryFilters();
+            renderSvgOperaPlan();
+            updateFooterUI();
+        }
+
+        function renderCategoryFilters() {
+            const container = document.getElementById('category-filters-container');
+            container.innerHTML = categories.map(c => `
+                <button onclick="filterCategory('${c.id}')" id="filter-cat-${c.id}"
+                    class="cat-filter-btn px-3 py-1 rounded-full text-xs font-medium border border-or/30 bg-veloursClair/80 text-ivoire hover:border-or flex items-center gap-1.5 transition">
+                    <span class="w-2.5 h-2.5 rounded-full" style="background:${c.couleur}"></span>
+                    <span>${c.nom}</span>
+                    <span class="text-orClair font-bold">${Number(c.prix).toFixed(0)}€</span>
+                </button>
+            `).join('');
+        }
+
+        function filterCategory(catId) {
+            activeFilterCatId = catId;
+            document.getElementById('filter-cat-all').className = catId === 'all'
+                ? 'px-3 py-1 rounded-full text-xs font-semibold bg-or text-velours transition'
+                : 'px-3 py-1 rounded-full text-xs font-medium border border-or/30 bg-veloursClair/80 text-ivoire transition';
+
+            document.querySelectorAll('.cat-filter-btn').forEach(btn => {
+                btn.classList.remove('ring-2', 'ring-or');
+            });
+            if (catId !== 'all') {
+                const activeBtn = document.getElementById(`filter-cat-${catId}`);
+                if (activeBtn) activeBtn.classList.add('ring-2', 'ring-or');
+            }
+
+            document.querySelectorAll('.seat-node').forEach(node => {
+                if (catId === 'all' || node.dataset.catId === catId) {
+                    node.classList.remove('seat-dimmed');
+                } else {
+                    node.classList.add('seat-dimmed');
+                }
+            });
+        }
+
+        // Génération architecturale en arc de cercle fidèle à l'Opéra de Vichy
+        function renderSvgOperaPlan() {
+            const layer = document.getElementById('svg-seats-layer');
+            let svgContent = '';
+
+            // Helper pour obtenir la catégorie selon l'index (0: Carré Or, 1: Cat 1, 2: Cat 2, 3: Cat 3)
+            const getCat = (idx) => categories[Math.min(idx, categories.length - 1)];
+
+            // 1. LOGES D'AVANT-SCÈNE (Gauche & Droite — Carré Or)
+            const loges = [
+                { id: 'LOGE-G1', label: 'L1', zone: 'Loge Avant-Scène Gauche', x: 165, y: 210, catIdx: 0 },
+                { id: 'LOGE-G2', label: 'L2', zone: 'Loge Avant-Scène Gauche', x: 155, y: 255, catIdx: 0 },
+                { id: 'LOGE-G3', label: 'L3', zone: 'Loge Avant-Scène Gauche', x: 148, y: 300, catIdx: 0 },
+                { id: 'LOGE-D1', label: 'L4', zone: 'Loge Avant-Scène Droite', x: 935, y: 210, catIdx: 0 },
+                { id: 'LOGE-D2', label: 'L5', zone: 'Loge Avant-Scène Droite', x: 945, y: 255, catIdx: 0 },
+                { id: 'LOGE-D3', label: 'L6', zone: 'Loge Avant-Scène Droite', x: 952, y: 300, catIdx: 0 },
+            ];
+
+            loges.forEach(l => {
+                svgContent += createSeatSvg(l.id, l.label, l.zone, l.x, l.y, getCat(l.catIdx), true);
+            });
+
+            // 2. ORCHESTRE (Rangs A à H en arc de cercle avec allée centrale)
+            svgContent += `<text x="550" y="192" text-anchor="middle" fill="#D4AF37" font-size="11" letter-spacing="4" font-weight="bold">ORCHESTRE</text>`;
+            const orchRows = [
+                { row: 'A', count: 14, y: 215, curve: 18, catIdx: 0 },
+                { row: 'B', count: 16, y: 245, curve: 20, catIdx: 0 },
+                { row: 'C', count: 18, y: 275, curve: 22, catIdx: 0 },
+                { row: 'D', count: 18, y: 305, curve: 24, catIdx: 0 },
+                { row: 'E', count: 20, y: 335, curve: 26, catIdx: 1 },
+                { row: 'F', count: 20, y: 365, curve: 28, catIdx: 1 },
+                { row: 'G', count: 22, y: 395, curve: 30, catIdx: 1 },
+                { row: 'H', count: 22, y: 425, curve: 32, catIdx: 1 },
+            ];
+
+            orchRows.forEach(r => {
+                svgContent += renderCurvedRow(r.row, 'Orchestre', r.count, r.y, r.curve, 26, getCat(r.catIdx));
+            });
+
+            // Séparation architecturale 1er Balcon
+            svgContent += `<path d="M 160 465 Q 550 535 940 465" fill="none" stroke="#D4AF37" stroke-width="2" stroke-opacity="0.6" />`;
+            svgContent += `<text x="550" y="485" text-anchor="middle" fill="#D4AF37" font-size="11" letter-spacing="4" font-weight="bold">1ER BALCON & CORBEILLE</text>`;
+
+            // 3. 1ER BALCON (Rangs 1B-A à 1B-C)
+            const balc1Rows = [
+                { row: '1B-A', count: 22, y: 515, curve: 36, catIdx: 0 },
+                { row: '1B-B', count: 24, y: 548, curve: 38, catIdx: 1 },
+                { row: '1B-C', count: 24, y: 581, curve: 40, catIdx: 2 },
+            ];
+
+            balc1Rows.forEach(r => {
+                svgContent += renderCurvedRow(r.row, '1er Balcon', r.count, r.y, r.curve, 26, getCat(r.catIdx));
+            });
+
+            // Séparation architecturale 2e Balcon
+            svgContent += `<path d="M 180 622 Q 550 692 920 622" fill="none" stroke="#D4AF37" stroke-width="2" stroke-opacity="0.6" />`;
+            svgContent += `<text x="550" y="642" text-anchor="middle" fill="#D4AF37" font-size="11" letter-spacing="4" font-weight="bold">2E BALCON</text>`;
+
+            // 4. 2E BALCON (Rangs 2B-A à 2B-D)
+            const balc2Rows = [
+                { row: '2B-A', count: 22, y: 672, curve: 42, catIdx: 2 },
+                { row: '2B-B', count: 20, y: 705, curve: 44, catIdx: 2 },
+                { row: '2B-C', count: 18, y: 738, curve: 46, catIdx: 3 },
+                { row: '2B-D', count: 14, y: 771, curve: 48, catIdx: 3 },
+            ];
+
+            balc2Rows.forEach(r => {
+                svgContent += renderCurvedRow(r.row, '2e Balcon', r.count, r.y, r.curve, 26, getCat(r.catIdx));
+            });
+
+            layer.innerHTML = svgContent;
+        }
+
+        function renderCurvedRow(rowLabel, zoneName, count, baseY, curveAmount, spacing, catObj) {
+            let html = '';
+            const centerX = 550;
+            const aisleGap = 24; // Allée centrale
+
+            // Étiquette de rangée gauche et droite
+            const totalWidth = (count - 1) * spacing + aisleGap;
+            const leftLabelX = centerX - totalWidth / 2 - 26;
+            const rightLabelX = centerX + totalWidth / 2 + 26;
+
+            html += `<text x="${leftLabelX}" y="${baseY + 4}" text-anchor="end" fill="#F3E5AB" fill-opacity="0.65" font-size="10" font-family="monospace">${rowLabel}</text>`;
+            html += `<text x="${rightLabelX}" y="${baseY + 4}" text-anchor="start" fill="#F3E5AB" fill-opacity="0.65" font-size="10" font-family="monospace">${rowLabel}</text>`;
+
+            for (let i = 1; i <= count; i++) {
+                const half = count / 2;
+                const offsetFromCenter = i - half - 0.5;
+                const x = centerX + (offsetFromCenter * spacing) + (i <= half ? -aisleGap / 2 : aisleGap / 2);
+                const normalized = offsetFromCenter / half; // -1 à +1
+                const y = baseY + (1 - normalized * normalized) * curveAmount;
+
+                const seatId = `${rowLabel}-${i}`;
+                html += createSeatSvg(seatId, String(i), zoneName, x, y, catObj, false);
+            }
+            return html;
+        }
+
+        function createSeatSvg(seatId, shortLabel, zoneName, x, y, catObj, isBox) {
+            const isOccupied = occupiedSeats.has(seatId) || !catObj || catObj.places_restantes <= 0;
+            const isSelected = selectedSeats.some(s => s.id === seatId);
+            const color = catObj ? catObj.couleur : '#666';
+
+            const classes = [
+                'seat-node',
+                isOccupied ? 'seat-occupied' : '',
+                isSelected ? 'seat-selected' : ''
+            ].join(' ');
+
+            const shape = isBox
+                ? `<rect x="${x - 13}" y="${y - 11}" width="26" height="22" rx="5" fill="${color}" fill-opacity="0.32" stroke="${color}" stroke-width="1.5" />`
+                : `<circle cx="${x}" cy="${y}" r="10.5" fill="${color}" fill-opacity="0.32" stroke="${color}" stroke-width="1.4" />`;
+
+            return `
+                <g class="${classes}"
+                   data-seat="${seatId}"
+                   data-cat-id="${catObj ? catObj.id : ''}"
+                   onclick="${isOccupied ? '' : `toggleSeat('${seatId}', '${zoneName}', '${catObj.id}')`}"
+                   onmousemove="showTooltip(event, '${seatId}', '${zoneName}', '${catObj ? catObj.nom : ''}', ${catObj ? catObj.prix : 0}, ${isOccupied})"
+                   onmouseleave="hideTooltip()">
+                    ${shape}
+                    <text x="${x}" y="${y + 3.5}" text-anchor="middle" fill="#FAF6EE" font-size="8.5" font-weight="600" pointer-events="none">${isOccupied ? '✕' : shortLabel}</text>
+                </g>
+            `;
+        }
+
+        function toggleSeat(seatId, zoneName, catId) {
+            const idx = selectedSeats.findIndex(s => s.id === seatId);
+            const node = document.querySelector(`g[data-seat="${seatId}"]`);
+
+            if (idx > -1) {
+                selectedSeats.splice(idx, 1);
+                if (node) node.classList.remove('seat-selected');
+            } else {
+                if (selectedSeats.length >= 10) {
+                    return alert('Maximum 10 fauteuils par réservation.');
+                }
+                const catObj = categories.find(c => c.id === catId);
+                const sameCatCount = selectedSeats.filter(s => s.catId === catId).length;
+                if (sameCatCount >= catObj.places_restantes) {
+                    return alert('Plus de places disponibles dans cette catégorie.');
+                }
+
+                selectedSeats.push({
+                    id: seatId,
+                    zoneLabel: zoneName,
+                    catId: catObj.id,
+                    catObj: catObj
+                });
+                if (node) node.classList.add('seat-selected');
+            }
+
+            updateFooterUI();
+        }
+
+        function updateFooterUI() {
+            const listEl = document.getElementById('footer-selected-list');
+            const totalEl = document.getElementById('footer-total-price');
+            const btn = document.getElementById('btn-validate-seats');
+
+            if (selectedSeats.length === 0) {
+                listEl.innerHTML = `<span class="text-xs text-ivoire/45 italic">Cliquez sur les fauteuils disponibles sur le plan ci-dessus...</span>`;
+                totalEl.textContent = '0,00 €';
+                btn.disabled = true;
+                return;
+            }
+
+            btn.disabled = false;
+            listEl.innerHTML = selectedSeats.map(s => `
+                <span class="inline-flex items-center gap-1.5 bg-velours border border-or/50 text-orClair px-2.5 py-1 rounded-lg text-xs">
+                    <span class="w-2 h-2 rounded-full" style="background:${s.catObj.couleur}"></span>
+                    <strong>${s.id}</strong> <span class="text-ivoire/60">(${s.zoneLabel} • ${Number(s.catObj.prix).toFixed(0)}€)</span>
+                    <button onclick="toggleSeat('${s.id}', '${s.zoneLabel}', '${s.catId}')" class="text-red-400 hover:text-red-300 ml-1">✕</button>
+                </span>
+            `).join('');
+
+            const total = selectedSeats.reduce((sum, s) => sum + Number(s.catObj.prix) + SEAT_CHOICE_FEE, 0);
+            totalEl.textContent = total.toFixed(2).replace('.', ',') + ' €';
+        }
+
+        // Transmission des fauteuils à la fenêtre principale de réservation
+        function confirmSeatsAndReturn() {
+            if (selectedSeats.length === 0) return;
+
+            const payload = {
+                type: 'SEATS_SELECTED',
+                seanceId: seanceId,
+                seats: selectedSeats,
+                timestamp: Date.now()
+            };
+
+            // 1. Via localStorage (déclenche l'événement 'storage' dans l'autre onglet)
+            localStorage.setItem('le7eciel_selected_seats', JSON.stringify(payload));
+            localStorage.setItem('le7eciel_current_draft', JSON.stringify({ seanceId, seats: selectedSeats }));
+
+            // 2. Via window.opener.postMessage (liaison directe instantanée)
+            if (window.opener && !window.opener.closed) {
+                window.opener.postMessage(payload, '*');
+                window.opener.focus();
+                window.close();
+            } else {
+                alert('Fauteuils enregistrés ! Retourne sur l’onglet de réservation pour finaliser ta commande.');
+            }
+        }
+
+        // Info-bulle au survol
+        function showTooltip(e, seatId, zone, catName, prix, isOccupied) {
+            const tt = document.getElementById('seat-tooltip');
+            document.getElementById('tt-seat').textContent = `Fauteuil ${seatId}`;
+            document.getElementById('tt-zone').textContent = `${zone} • ${catName}`;
+            document.getElementById('tt-price').textContent = isOccupied
+                ? 'Fauteuil déjà réservé'
+                : `${Number(prix).toFixed(2)} € + 3,00 € (choix place)`;
+
+            tt.style.left = (e.clientX + 14) + 'px';
+            tt.style.top = (e.clientY + 14) + 'px';
+            tt.classList.remove('hidden');
+        }
+
+        function hideTooltip() {
+            document.getElementById('seat-tooltip').classList.add('hidden');
+        }
+
+        // Contrôles de zoom
+        function changeZoom(delta) {
+            currentZoom = Math.min(1.8, Math.max(0.65, currentZoom + delta));
+            applyZoom();
+        }
+        function resetZoom() {
+            currentZoom = 1;
+            applyZoom();
+        }
+        function applyZoom() {
+            document.getElementById('svg-wrapper').style.transform = `scale(${currentZoom})`;
+            document.getElementById('zoom-level').textContent = Math.round(currentZoom * 100) + '%';
+        }
+    </script>
+</body>
+</html>
