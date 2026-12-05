@@ -24,7 +24,6 @@
                         rubis: '#8B1538',
                         or: '#D4AF37',
                         orClair: '#F7E7B4',
-                        emeraude: '#10B981',
                         ivoire: '#FAF6EE',
                     },
                     fontFamily: {
@@ -83,9 +82,7 @@
 <body class="min-h-screen flex flex-col font-sans relative selection:bg-or selection:text-velours">
     <div class="fixed inset-0 sparkles pointer-events-none"></div>
 
-    <!-- ========================================== -->
-    <!-- ÉCRAN DE MAINTENANCE (SI ACTIVÉ EN RÉGIE)  -->
-    <!-- ========================================== -->
+    <!-- ÉCRAN DE MAINTENANCE -->
     <div id="maintenance-overlay" class="hidden fixed inset-0 z-50 bg-velours curtain-pattern backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center">
         <div class="max-w-xl bg-veloursClair/95 art-nouveau-border rounded-3xl p-8 sm:p-12 shadow-2xl">
             <div class="w-16 h-16 rounded-full border-2 border-or bg-velours flex items-center justify-center mx-auto mb-5 shadow-[0_0_25px_rgba(212,175,55,0.4)]">
@@ -120,7 +117,6 @@
 
             <div class="hidden lg:flex items-center gap-6 text-xs uppercase tracking-widest text-ivoire/80 font-semibold">
                 <a href="#calendrier" onclick="switchView('public')" class="hover:text-or transition">Billetterie</a>
-                <a href="#spectacle" onclick="switchView('public')" class="hover:text-or transition">Le Spectacle</a>
                 <a href="#distribution" onclick="switchView('public')" class="hover:text-or transition">Actes & Musique</a>
                 <a href="#infos-opera" onclick="switchView('public')" class="hover:text-or transition">L'Opéra</a>
             </div>
@@ -145,7 +141,6 @@
     <!-- VUE 1 : BILLETTERIE PUBLIQUE               -->
     <!-- ========================================== -->
     <main id="view-public" class="flex-1 relative z-10">
-        <!-- HERO BANNER ENRICHI & COLORÉ -->
         <header class="pt-12 pb-14 sm:pt-16 sm:pb-16 px-4 sm:px-6 max-w-6xl mx-auto text-center relative">
             <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-or/50 bg-gradient-to-r from-rubis/60 via-veloursClair to-rubis/60 text-orClair text-[11px] sm:text-xs uppercase tracking-[0.22em] mb-6 shadow-lg">
                 <i data-lucide="star" class="w-3.5 h-3.5 text-or fill-or"></i>
@@ -174,7 +169,6 @@
                 </a>
             </div>
 
-            <!-- Cartes chiffrées colorées -->
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-4xl mx-auto">
                 <div class="bg-gradient-to-br from-rubis/40 to-veloursCard border border-or/30 rounded-2xl p-4">
                     <span class="font-titre text-2xl text-or block">24</span>
@@ -195,9 +189,7 @@
             </div>
         </header>
 
-        <!-- ========================================== -->
-        <!-- SECTION CALENDRIER INTERACTIF DE BILLETTERIE -->
-        <!-- ========================================== -->
+        <!-- SECTION CALENDRIER INTERACTIF -->
         <section id="calendrier" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-6 gap-4 border-b border-or/25 pb-4">
                 <div>
@@ -217,7 +209,6 @@
                 </div>
             </div>
 
-            <!-- VUE A : CALENDRIER MENSUEL + PANNEAU DES SÉANCES DU JOUR -->
             <div id="layout-calendar-view" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div class="lg:col-span-7 bg-veloursCard/95 art-nouveau-border rounded-3xl p-4 sm:p-6">
                     <div class="flex items-center justify-between mb-5">
@@ -252,7 +243,6 @@
                 </div>
             </div>
 
-            <!-- VUE B : AGENDA DU MOIS -->
             <div id="layout-agenda-view" class="hidden space-y-4">
                 <div class="flex items-center justify-between bg-veloursCard/90 art-nouveau-border rounded-2xl p-4">
                     <button onclick="changeCalendarMonth(-1)" class="px-3 py-1.5 rounded-lg border border-or/30 text-xs hover:border-or flex items-center gap-1">
@@ -267,9 +257,7 @@
             </div>
         </section>
 
-        <!-- ========================================== -->
-        <!-- SECTION ACTES & AMBIANCE MUSICALE          -->
-        <!-- ========================================== -->
+        <!-- SECTION ACTES & MUSIQUE -->
         <section id="distribution" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
             <div class="text-center max-w-3xl mx-auto mb-10">
                 <span class="text-xs uppercase tracking-[0.25em] text-or font-bold">Programme Artistique</span>
@@ -371,12 +359,16 @@
                 <span class="text-xs uppercase tracking-[0.2em] text-or font-bold">Régie & Administration</span>
                 <h1 class="font-titre text-2xl sm:text-3xl text-orClair mt-1">Pilotage — Le 7ème Ciel</h1>
             </div>
-            <div class="flex flex-wrap gap-3">
-                <button onclick="openAdminBookingModal()" class="px-4 py-2.5 rounded-xl border border-or bg-rubis/40 hover:bg-rubis/70 text-orClair font-bold text-sm flex items-center gap-2 transition">
-                    <i data-lucide="user-plus" class="w-4 h-4 text-or"></i>
-                    Réservation Guichet / Invités
+            <div class="flex flex-wrap gap-2.5">
+                <button onclick="exportReservationsCSV()" class="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/70 text-emerald-300 font-bold text-xs sm:text-sm flex items-center gap-2 transition">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                    Export CSV
                 </button>
-                <button onclick="openBulkModal()" class="btn-gold px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2">
+                <button onclick="openAdminBookingModal()" class="px-4 py-2.5 rounded-xl border border-or bg-rubis/40 hover:bg-rubis/70 text-orClair font-bold text-xs sm:text-sm flex items-center gap-2 transition">
+                    <i data-lucide="user-plus" class="w-4 h-4 text-or"></i>
+                    Réservation Guichet
+                </button>
+                <button onclick="openBulkModal()" class="btn-gold px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2">
                     <i data-lucide="calendar-plus" class="w-4 h-4"></i>
                     Créer des séances
                 </button>
@@ -408,6 +400,10 @@
             <button onclick="switchAdminTab('seances')" id="tab-btn-seances" class="pb-3 px-2 text-sm font-semibold border-b-2 border-or text-orClair">
                 Séances, Ouvertures & Quotas
             </button>
+            <button onclick="switchAdminTab('scanner')" id="tab-btn-scanner" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire flex items-center gap-1.5">
+                <i data-lucide="scan-line" class="w-4 h-4 text-or"></i>
+                Contrôle Entrée (Scan)
+            </button>
             <button onclick="switchAdminTab('reservations')" id="tab-btn-reservations" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire">
                 Réservations & Guichet
             </button>
@@ -415,14 +411,36 @@
                 Codes Promo
             </button>
             <button onclick="switchAdminTab('site')" id="tab-btn-site" class="pb-3 px-2 text-sm font-semibold border-b-2 border-transparent text-ivoire/60 hover:text-ivoire">
-                Maintenance & Paramètres
+                Maintenance
             </button>
         </div>
 
         <!-- TAB 1 : SÉANCES & QUOTAS -->
         <div id="admin-tab-seances" class="space-y-4"></div>
 
-        <!-- TAB 2 : RÉSERVATIONS -->
+        <!-- TAB 2 : CONTRÔLE D'ENTRÉE / SCANNER DE BILLETS -->
+        <div id="admin-tab-scanner" class="hidden max-w-2xl mx-auto space-y-6">
+            <div class="bg-veloursClair/90 art-nouveau-border rounded-3xl p-6 sm:p-8 text-center">
+                <div class="w-14 h-14 rounded-2xl bg-or/15 border border-or/40 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="qr-code" class="w-7 h-7 text-or"></i>
+                </div>
+                <h3 class="font-titre text-2xl text-orClair">Contrôle d'Accès — Opéra de Vichy</h3>
+                <p class="text-xs text-ivoire/70 mt-1 mb-6">Scannez un QR Code (douchette) ou saisissez le numéro du billet (ex: <code class="text-or">7CIEL-A1B2C3-01</code>).</p>
+
+                <form onsubmit="handleTicketScan(event)" class="flex flex-col sm:flex-row gap-2.5">
+                    <input type="text" id="scan-ticket-input" placeholder="Code billet ou scan QR..." required autofocus
+                        class="flex-1 uppercase font-mono text-center sm:text-left bg-velours border-2 border-or/50 rounded-xl px-4 py-3 text-base text-ivoire focus:outline-none focus:border-or">
+                    <button type="submit" class="btn-gold px-6 py-3 rounded-xl font-bold text-sm uppercase tracking-wider">
+                        Valider l'entrée
+                    </button>
+                </form>
+
+                <!-- Résultat du scan -->
+                <div id="scan-result-box" class="hidden mt-6 p-5 rounded-2xl border text-left"></div>
+            </div>
+        </div>
+
+        <!-- TAB 3 : RÉSERVATIONS -->
         <div id="admin-tab-reservations" class="hidden overflow-x-auto bg-veloursClair/70 art-nouveau-border rounded-2xl">
             <table class="w-full text-left text-sm">
                 <thead class="border-b border-or/20 text-orClair uppercase text-xs">
@@ -431,7 +449,7 @@
                         <th class="p-4">Titulaire</th>
                         <th class="p-4">Séance</th>
                         <th class="p-4">Catégorie & Fauteuils</th>
-                        <th class="p-4">Qté</th>
+                        <th class="p-4">Entrées</th>
                         <th class="p-4">Total</th>
                         <th class="p-4">Actions</th>
                     </tr>
@@ -440,7 +458,7 @@
             </table>
         </div>
 
-        <!-- TAB 3 : CODES PROMO -->
+        <!-- TAB 4 : CODES PROMO -->
         <div id="admin-tab-promos" class="hidden space-y-6">
             <form onsubmit="createPromoCode(event)" class="bg-veloursClair/80 art-nouveau-border rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
                 <div>
@@ -470,13 +488,13 @@
             <div id="admin-promos-list" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
         </div>
 
-        <!-- TAB 4 : MAINTENANCE DU SITE -->
+        <!-- TAB 5 : MAINTENANCE DU SITE -->
         <div id="admin-tab-site" class="hidden max-w-2xl">
             <div class="bg-veloursClair/85 art-nouveau-border rounded-3xl p-6 sm:p-8 space-y-6">
                 <div class="flex items-center justify-between gap-4 border-b border-or/20 pb-5">
                     <div>
                         <h3 class="font-titre text-xl text-orClair">Mode Maintenance du Site</h3>
-                        <p class="text-xs text-ivoire/70 mt-1">Ferme temporairement l'accès public à la billetterie avec un écran d'attente élégant.</p>
+                        <p class="text-xs text-ivoire/70 mt-1">Ferme temporairement l'accès public à la billetterie avec un écran d'attente.</p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="toggle-maintenance-checkbox" class="sr-only peer">
@@ -543,9 +561,18 @@
                             <label class="block text-xs uppercase tracking-wider text-orClair mb-2">Choisissez votre catégorie</label>
                             <div id="booking-categories-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
                         </div>
-                        <div class="max-w-xs">
-                            <label class="block text-xs uppercase tracking-wider text-orClair mb-1.5">Nombre de places</label>
-                            <input type="number" id="book-qty" min="1" max="10" value="2" onchange="updateBookingTotal()" class="w-full bg-velours border border-or/40 rounded-xl px-4 py-2.5 text-ivoire focus:outline-none focus:border-or">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs uppercase tracking-wider text-orClair mb-1.5">Nombre de places</label>
+                                <input type="number" id="book-qty" min="1" max="10" value="2" onchange="updateBookingTotal()" class="w-full bg-velours border border-or/40 rounded-xl px-4 py-2.5 text-ivoire focus:outline-none focus:border-or">
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-wider text-orClair mb-1.5">Tarif applicable</label>
+                                <select id="book-tariff-type" onchange="updateBookingTotal()" class="w-full bg-velours border border-or/40 rounded-xl px-4 py-2.5 text-sm text-ivoire focus:outline-none focus:border-or">
+                                    <option value="plein">Tarif Plein (Standard)</option>
+                                    <option value="reduit">Tarif Réduit -25% (Jeune / Étudiant / Senior / PMR)</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
 
@@ -565,7 +592,7 @@
                     </div>
 
                     <div class="bg-velours/70 border border-or/25 rounded-2xl p-3.5">
-                        <label class="block text-[11px] uppercase tracking-wider text-orClair mb-1.5">Code promo ou tarif privilège (optionnel)</label>
+                        <label class="block text-[11px] uppercase tracking-wider text-orClair mb-1.5">Code promo (optionnel)</label>
                         <div class="flex gap-2">
                             <input type="text" id="book-promo-input" placeholder="Ex: PREMIERE15" class="flex-1 uppercase bg-veloursClair border border-or/35 rounded-xl px-3.5 py-2 text-sm text-ivoire focus:outline-none focus:border-or">
                             <button type="button" onclick="applyPromoCodePreview()" class="px-4 py-2 rounded-xl border border-or/50 text-orClair hover:bg-or/15 text-xs font-bold uppercase tracking-wider transition">
@@ -601,6 +628,7 @@
                 </form>
             </div>
 
+            <!-- APERÇU VISUEL DIRECT DES BILLETS HD + TÉLÉCHARGEMENT PDF -->
             <div id="booking-step-success" class="hidden text-center py-2">
                 <div class="mb-4">
                     <div class="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center mx-auto mb-2.5">
@@ -610,7 +638,7 @@
                     <p id="success-subtitle" class="text-xs text-ivoire/75 mt-1">Vos E-Billets individuels sont prêts.</p>
                 </div>
 
-                <div id="individual-tickets-preview" class="space-y-3 max-h-[340px] overflow-y-auto pr-1 text-left"></div>
+                <div id="individual-tickets-preview" class="space-y-4 max-h-[380px] overflow-y-auto pr-1 text-left"></div>
 
                 <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
                     <button onclick="downloadTicketPDF()" id="btn-download-pdf" class="btn-gold px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg">
@@ -766,7 +794,6 @@
                     </div>
                 </div>
 
-                <!-- Paramètre d'ouverture de la billetterie -->
                 <div class="bg-velours/70 border border-or/25 rounded-2xl p-4 space-y-3">
                     <label class="block text-xs uppercase tracking-wider text-orClair font-bold">Ouverture de la billetterie au public</label>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
